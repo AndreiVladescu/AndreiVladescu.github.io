@@ -14,7 +14,9 @@ const RELAY_KEY = "vm.relay";
 const REL = "https://github.com/AndreiVladescu/AndreiVladescu.github.io/releases/latest/download/";
 const SRC = "https://github.com/AndreiVladescu/AndreiVladescu.github.io/tree/main/tools/webvm-relay";
 export const setRelay = (url) => (url ? localStorage.setItem(RELAY_KEY, url) : localStorage.removeItem(RELAY_KEY));
-const getRelay = () => localStorage.getItem(RELAY_KEY) || "";
+const DEFAULT_RELAY = "ws://127.0.0.1:8086/webvm";
+// (relays before v2 used a random token as the path)
+const getRelay = () => (localStorage.getItem(RELAY_KEY) || "").replace(/\/[0-9a-f]{24}$/, "/webvm");
 
 /** Is a relay listening at this URL? (a quick WebSocket open/close) */
 function probe(url, ms = 2500) {
@@ -29,7 +31,7 @@ function probe(url, ms = 2500) {
 }
 
 function networkDialog(os, restart) {
-  const input = h("input", { class: "vmn-url", value: getRelay(), placeholder: "ws://127.0.0.1:8086/…", spellcheck: "false", "aria-label": "Relay URL" });
+  const input = h("input", { class: "vmn-url", value: getRelay() || DEFAULT_RELAY, placeholder: DEFAULT_RELAY, spellcheck: "false", "aria-label": "Relay URL" });
   const msg = h("p", { class: "vmn-msg", role: "status" });
   const dl = (label, file) => h("a", { class: "btn", href: REL + file, rel: "noopener" }, label);
   const body = h("div", { class: "vmn md" },
@@ -42,20 +44,21 @@ function networkDialog(os, restart) {
       h("li", {}, "Download it for this computer:", h("div", { class: "vmn-dl" },
         dl("Windows", "webvm-relay-windows-amd64.exe"), dl("macOS (Apple silicon)", "webvm-relay-darwin-arm64"), dl("macOS (Intel)", "webvm-relay-darwin-amd64"),
         dl("Linux x64", "webvm-relay-linux-amd64"), dl("Linux ARM64", "webvm-relay-linux-arm64"))),
-      h("li", {}, "Run it (on macOS/Linux: ", h("code", {}, "chmod +x"), " first). It opens this page already connected; or paste the Relay URL it prints:"),
-      h("li", {}, "Then, in the VM: ", h("code", {}, "nmap -Pn -sS 192.168.1.0/24"), ", ", h("code", {}, "curl"), ", ", h("code", {}, "apt"), " (add a Debian mirror in /etc/apt/sources.list)…")),
+      h("li", {}, "Run it (on macOS/Linux: ", h("code", {}, "chmod +x"), " first). It opens this page already connected, or press Connect below."),
+      h("li", {}, "Then, in the VM: ", h("code", {}, "ping 9.9.9.9"), ", ", h("code", {}, "curl https://example.com"), ", ", h("code", {}, "apt update && apt install w3m"),
+        ". Or scan your network: ", h("code", {}, "nmap -Pn -sS 192.168.1.0/24"), ".")),
     h("div", { class: "vmn-row" }, input),
     h("div", { class: "vmn-row" },
       h("button", { class: "btn primary", onclick: async () => {
         const url = input.value.trim();
         if (!/^wss?:\/\//.test(url)) { msg.textContent = "That doesn't look like a relay URL (ws://…)."; return; }
         msg.textContent = "Checking the relay…";
-        if (!(await probe(url))) { msg.textContent = "No relay answers at that URL. Is webvm-relay running? (Your browser may also ask to allow local network access: allow it.)"; return; }
+        if (!(await probe(url))) { msg.textContent = "No relay answers there. Is webvm-relay running? (Your browser may also ask to allow access to devices on your local network: allow it.)"; return; }
         setRelay(url); os.wm.close(dlg); restart();
-      } }, "Restart the VM with network"),
+      } }, "Connect (restarts the VM)"),
       getRelay() ? h("button", { class: "btn", onclick: () => { setRelay(""); os.wm.close(dlg); restart(); } }, "Turn the network off") : null),
     msg,
-    h("p", { class: "vmn-note" }, "The relay listens on localhost only and needs the random token in its URL. Windows may warn that the program isn't signed. ",
+    h("p", { class: "vmn-note" }, "The relay listens on this computer only (localhost) and refuses connections from other websites. Windows may warn that the program isn't signed. ",
       h("a", { href: SRC, target: "_blank", rel: "noopener" }, "Source code"), ". Only scan networks you own or are allowed to test."));
   const dlg = os.wm.open({ title: "VM network", icon: "wifi", app: "info", dialog: true, body, size: { w: 600, h: 560 } });
   setTimeout(() => input.focus(), 50);
@@ -125,6 +128,19 @@ export async function launchLinux(os) {
     });
     emulator.add_listener("emulator-ready", async () => {
       status("booting…", "boot");
+      // v86 gives new symlinks size 0, but lstat must report the target's length:
+      // dpkg's update-alternatives checks it (and fails with EINVAL otherwise)
+      const fs9p = emulator.fs9p;
+      if (fs9p?.CreateSymlink && !fs9p.CreateSymlink.sized) {
+        const orig = fs9p.CreateSymlink;
+        fs9p.CreateSymlink = function (name, parent, target) {
+          const id = orig.call(this, name, parent, target);
+          const ino = this.inodes[id];
+          if (ino && ino.symlink === target) ino.size = new TextEncoder().encode(target).length;
+          return id;
+        };
+        fs9p.CreateSymlink.sized = true;
+      }
       const enc = new TextEncoder();
       const files = {
         "README.txt": `Hi! This is Debian 12 running in your browser (v86 emulates the PC).\n\n` +

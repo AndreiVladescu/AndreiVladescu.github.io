@@ -37,12 +37,26 @@ async function main() {
     linux: { name: "Linux VM (Debian)", icon: "linux", desc: "Debian 12 in your browser: apt, nmap, gdb, xxd (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
     doom: { name: "DOOM (shareware)", icon: "game", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
     pdf: { name: "PDF Viewer", icon: "pdf", desc: "Datasheets and schematics (pdf.js)", run: async (a) => (await import("./apps/pdf.js")).launchPdf(os, a.src || null) },
+    flasher: { name: "ESP32 Bit Pirate Flasher", icon: "chip", desc: "geo-tp's web flasher for the Bit Pirate firmware (Chrome/Edge, USB)",
+      run: () => launchBrowser(os, { url: "https://geo-tp.github.io/ESP32-Bit-Pirate/webflasher/", size: { w: 1100, h: 780 } }) },
     passwords: { name: "Password Generator", icon: "lock", desc: "Passwords, passphrases and PINs, made locally", run: async () => (await import("./apps/passwords.js")).launchPasswords(os) },
     settings: { name: "System Settings", icon: "settings", desc: "Theme, background and desklets", run: () => launchSettings(os) },
     webgpu: { name: "WebGPU help", icon: "info", desc: "Turn on WebGPU so the AI can run here", run: () => os.wm.open({ title: "WebGPU help", icon: "info", app: "info", dialog: true,
       size: { w: 520, h: 420 }, body: h("div", { class: "vw-md md", html: webgpuHelpHtml() }) }) },
   };
   os.APPS = APPS;
+
+  // The mouse's side buttons (4 = back, 5 = forward) go to the window under the pointer
+  // (Files, Web Browser), instead of making the browser leave the desktop.
+  const sideButtons = (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.type !== "mouseup") return;
+    const el = e.target.closest?.(".win");
+    const w = (el && os.wm.windows.find((x) => x.el === el)) || os.wm.focused;
+    w?.nav?.[e.button === 3 ? "back" : "fwd"]?.();
+  };
+  for (const t of ["mousedown", "mouseup", "auxclick"]) document.addEventListener(t, sideButtons, true);
   os.openApp = (name, args = {}) => APPS[name].run(args);
 
   os.openPath = async (parts) => {

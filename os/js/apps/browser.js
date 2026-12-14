@@ -1,12 +1,13 @@
 // Web browser window. Same-origin pages (this site and the project write-ups,
-// which all live on andreivladescu.github.io) load inside, and so do YouTube and Vimeo
-// videos, through their embeddable players. Anything else opens in a real tab, since
-// most sites refuse to be framed.
+// which all live on andreivladescu.github.io) load inside, and so do other GitHub Pages
+// sites (which can't forbid framing) and YouTube and Vimeo videos, through their
+// embeddable players. The frame may use Web Serial and WebUSB, so web flashers work in it.
+// Anything else opens in a real tab, since most sites refuse to be framed.
 import { h, icon, openExternal, sameOrigin } from "../util.js";
 
 export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
   const iframe = h("iframe", { class: "br-frame", title: "Web page", referrerpolicy: "strict-origin-when-cross-origin",
-    allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "" });
+    allow: "autoplay; encrypted-media; picture-in-picture; fullscreen; serial; usb; clipboard-write" });
   const addr = h("input", { class: "br-addr", spellcheck: "false", "aria-label": "Address", autocomplete: "off" });
   const lock = h("span", { class: "br-lock", title: "Served over HTTPS", html: icon("lock", 12) });
   const bar = h("div", { class: "br-bar" },
@@ -21,15 +22,25 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
   const body = h("div", { class: "browser" }, bar, progress, iframe);
 
   const win = os.wm.open({ title: "Web — Andrei Vladescu", icon: "globe", app: "browser", body, pos, size });
+  win.nav = { back: () => hist(-1), fwd: () => hist(1) }; // also the mouse's side buttons
 
   let shown = null; // the address typed for an embedded player (its frame shows the player URL)
   function current() {
     try { return iframe.contentWindow.location.href; } catch { return shown || iframe.src; }
   }
-  function hist(d) { try { iframe.contentWindow.history.go(d); } catch { /* cross-origin */ } }
+  // Same-origin pages use their own history; for other sites (players, GitHub Pages) the
+  // window keeps a trail of the addresses it opened.
+  const trail = [], ahead = [];
+  function hist(d) {
+    let same = false;
+    try { same = !!iframe.contentDocument; } catch {}
+    if (same && !shown) { try { iframe.contentWindow.history.go(d); return; } catch {} }
+    if (d < 0 && trail.length > 1) { ahead.push(trail.pop()); go(trail[trail.length - 1], false); }
+    else if (d > 0 && ahead.length) { go(ahead.pop(), false); }
+  }
   function reload() { try { iframe.contentWindow.location.reload(); } catch { iframe.src = iframe.src; } }
 
-  function go(input) {
+  function go(input, record = true) {
     if (!input) return;
     let target;
     if (/^(https?:)?\/\//i.test(input) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(input)) {
@@ -45,8 +56,17 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
       progress.classList.add("on");
       iframe.src = player;
       shown = target;
+      remember(target, record);
       addr.value = target;
       os.wm.setTitle(win, `Web — ${new URL(target).host.replace(/^www\./, "")}`);
+      return;
+    }
+    if (!sameOrigin(target) && /\.github\.io$/i.test(new URL(target).hostname)) {
+      progress.classList.add("on");
+      iframe.src = shown = target;
+      addr.value = target;
+      remember(target, record);
+      os.wm.setTitle(win, `Web — ${new URL(target).hostname}`);
       return;
     }
     if (!sameOrigin(target)) {
@@ -56,7 +76,10 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     }
     progress.classList.add("on");
     iframe.src = target;
+    shown = null;
+    remember(target, record);
   }
+  function remember(u, record) { if (record) { if (trail[trail.length - 1] !== u) trail.push(u); ahead.length = 0; } }
 
   // video sites that allow their players to be embedded
   function embeddable(u) {
@@ -85,6 +108,13 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     shown = null;
     addr.value = iframe.contentWindow.location.href;
     os.wm.setTitle(win, `Web — ${doc.title || iframe.contentWindow.location.pathname}`);
+    // the mouse's side buttons over the page: this window's back and forward
+    const side = (e) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.type === "mouseup") hist(e.button === 3 ? -1 : 1);
+    };
+    for (const t of ["mousedown", "mouseup", "auxclick"]) doc.addEventListener(t, side, true);
     // Links to other sites open in a new tab; links back to "/" would nest the desktop.
     doc.addEventListener("click", (e) => {
       const a = e.target.closest?.("a[href]");

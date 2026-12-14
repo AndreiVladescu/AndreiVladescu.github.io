@@ -31,12 +31,15 @@ export function launchFiles(os, { path = DESKTOP } = {}) {
       viewBtn.innerHTML = icon(view === "grid" ? "text" : "grid", 15); render();
     } });
   const top = h("div", { class: "fm-top" },
-    h("button", { class: "br-btn", title: "Back", "aria-label": "Back", html: icon("back", 15), onclick: () => { if (back.length) { fwd.push(cwd); go(back.pop(), false); } } }),
-    h("button", { class: "br-btn", title: "Forward", "aria-label": "Forward", html: icon("fwd", 15), onclick: () => { if (fwd.length) { back.push(cwd); go(fwd.pop(), false); } } }),
+    h("button", { class: "br-btn", title: "Back", "aria-label": "Back", html: icon("back", 15), onclick: () => goBack() }),
+    h("button", { class: "br-btn", title: "Forward", "aria-label": "Forward", html: icon("fwd", 15), onclick: () => goFwd() }),
     h("button", { class: "br-btn", title: "Up", "aria-label": "Parent folder", html: icon("up", 15), onclick: () => cwd.length && go(cwd.slice(0, -1)) }),
     crumbs, viewBtn);
   const body = h("div", { class: "files" }, side, h("div", { class: "fm-main" }, top, list, status));
   const win = os.wm.open({ title: "Files", icon: "files", app: "files", body });
+  function goBack() { if (back.length) { fwd.push(cwd); go(back.pop(), false); } }
+  function goFwd() { if (fwd.length) { back.push(cwd); go(fwd.pop(), false); } }
+  win.nav = { back: goBack, fwd: goFwd }; // also the mouse's side buttons
 
   function go(p, record = true) {
     const node = nodeAt(os.fs, p);

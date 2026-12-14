@@ -9,15 +9,14 @@
 // completes the VM's handshake (or answers with a reset), so port scans report what the
 // target really said. UDP, DNS and ping are forwarded the same way. It's NAT in user space.
 //
-// Safety: it listens on 127.0.0.1 only, the WebSocket path is a random token printed at
-// start, and browsers may only connect from the allowed origins.
+// Safety: it listens on 127.0.0.1 only, and it refuses WebSocket connections from web pages
+// on other origins (browsers always send the page's origin and pages can't change it), so
+// other sites open in the browser can't use it.
 package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -43,6 +42,7 @@ const (
 	gatewayIP = "192.168.127.1"
 	vmIP      = "192.168.127.2"
 	hostIP    = "192.168.127.254" // reaches this computer's own 127.0.0.1
+	wsPath    = "/webvm"
 )
 
 func main() {
@@ -50,10 +50,10 @@ func main() {
 	site := flag.String("site", "https://andreivladescu.github.io/", "page to open")
 	origins := flag.String("origins", "andreivladescu.github.io,localhost:*,127.0.0.1:*", "browser origins allowed to connect (host patterns)")
 	noBrowser := flag.Bool("no-browser", false, "don't open the browser")
-	verbose := flag.Bool("v", false, "log every forwarded connection")
+	flag.BoolVar(&verbose, "v", false, "log every forwarded connection")
 	flag.Parse()
 
-	if *verbose {
+	if verbose {
 		logrus.SetLevel(logrus.TraceLevel)
 	} else {
 		logrus.SetLevel(logrus.WarnLevel)
@@ -67,15 +67,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "warning: listening on a non-loopback address lets other machines use this relay")
 	}
 
-	tok := make([]byte, 12)
-	if _, err := rand.Read(tok); err != nil {
-		log.Fatal(err)
-	}
-	token := hex.EncodeToString(tok)
 	allowed := strings.Split(*origins, ",")
 
 	var sessions atomic.Int32
-	http.HandleFunc("/"+token, func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc(wsPath, func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: allowed})
 		if err != nil {
 			log.Printf("refused a connection: %v", err)
@@ -88,15 +83,31 @@ func main() {
 		log.Printf("VM disconnected: %v", err)
 	})
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			fmt.Fprintln(w, "webvm-relay")
+			return
+		}
 		http.Error(w, "webvm-relay: wrong path", http.StatusNotFound)
 	})
 
+	relayURL := fmt.Sprintf("ws://%s%s", *listen, wsPath)
+	open := strings.TrimRight(*site, "/") + "/#vm-relay=" + url.QueryEscape(relayURL)
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
-		log.Fatalf("can't listen on %s: %v (is another relay running? try -listen 127.0.0.1:8087)", *listen, err)
+		// started twice? then the first one is still serving: just open the page
+		if r, herr := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + *listen + "/"); herr == nil {
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 64))
+			r.Body.Close()
+			if strings.TrimSpace(string(b)) == "webvm-relay" {
+				fmt.Printf("\n  webvm-relay is already running at %s; opening the site.\n\n", relayURL)
+				if !*noBrowser {
+					openBrowser(open)
+				}
+				return
+			}
+		}
+		log.Fatalf("can't listen on %s: %v (another program uses this port; try -listen 127.0.0.1:8087)", *listen, err)
 	}
-	relayURL := fmt.Sprintf("ws://%s/%s", ln.Addr().String(), token)
-	open := strings.TrimRight(*site, "/") + "/#vm-relay=" + url.QueryEscape(relayURL)
 
 	fmt.Printf(`
   webvm-relay is running. Keep this window open; close it (or Ctrl+C) to stop.
@@ -106,8 +117,8 @@ func main() {
 
   The VM gets 192.168.127.2, router and DNS at %s, this computer's localhost at %s.
   Traffic leaves from this computer, so the VM sees the same networks it does.
-
-`, relayURL, open, gatewayIP, hostIP)
+%s
+`, relayURL, open, gatewayIP, hostIP, pingNote())
 	if !*noBrowser {
 		openBrowser(open)
 	}
@@ -173,6 +184,9 @@ func serve(ctx context.Context, c *websocket.Conn) error {
 			if typ != websocket.MessageBinary || len(frame) < 14 {
 				continue
 			}
+			if interceptPing(ctx, frame, func(b []byte) { _ = c.Write(ctx, websocket.MessageBinary, b) }) {
+				continue
+			}
 			binary.BigEndian.PutUint32(hdr, uint32(len(frame)))
 			if _, err := outer.Write(append(hdr, frame...)); err != nil {
 				return
@@ -211,4 +225,13 @@ func openBrowser(u string) {
 		cmd = exec.Command("xdg-open", u)
 	}
 	_ = cmd.Start()
+}
+
+var verbose bool
+
+func pingNote() string {
+	if systemPing {
+		return "  Ping goes through this computer's ping program (ICMP sockets need admin rights here).\n"
+	}
+	return ""
 }

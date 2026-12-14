@@ -18,15 +18,17 @@ Debian (in v86) ──Ethernet frames──▶ WebSocket ──▶ webvm-relay �
 The relay runs a user-space network stack (gvisor-tap-vsock) for each connected VM. When the VM opens a TCP
 connection, the relay first dials the real target from your computer and only then completes the VM's handshake,
 or answers with a reset if the target refused. So `nmap -sS` inside the VM gives real open/closed results instead
-of "everything open". ICMP echo and UDP are forwarded too. `192.168.127.254` inside the VM is your computer's
-`localhost`.
+of "everything open". UDP and ping are forwarded too. Where ICMP sockets need admin rights (Windows, and Linux
+systems that restrict `net.ipv4.ping_group_range`), the relay answers the VM's pings by running the system's
+`ping` program, which needs none. `192.168.127.254` inside the VM is your computer's `localhost`.
 
 ## Use
 
 1. Download the binary for your system from the [latest release](https://github.com/AndreiVladescu/AndreiVladescu.github.io/releases/latest).
-2. Run it. It prints a relay URL with a random token and opens the site with that URL filled in
-   (`-no-browser` to skip). In the VM window, the **Network…** button does the same by hand.
-3. The VM restarts with `eth0` up; `apt update`, `curl`, and `nmap -Pn <target>` work.
+2. Run it. It listens at `ws://127.0.0.1:8086/webvm` and opens the site already connected (`-no-browser` to
+   skip). Or, in the VM window, press **Network…** → **Connect**. Starting it a second time just opens the site.
+3. The VM restarts with `eth0` up: `ping 9.9.9.9`, `curl https://example.com`, `apt update && apt install w3m`,
+   or scan your network with `nmap -Pn -sS 192.168.1.0/24`.
 
 Only scan networks you own or are allowed to test.
 
@@ -38,8 +40,8 @@ Only scan networks you own or are allowed to test.
 | `-no-browser` | | don't open the browser |
 | `-v` | | log every connection |
 
-Security: it listens on localhost only, needs the random token in the URL path, and refuses WebSocket connections
-from other web origins, so other sites you visit can't use it. The binaries aren't code-signed: Windows
+Security: it listens on localhost only and refuses WebSocket connections from web pages on other origins (browsers
+always send the page's origin, and pages can't change it), so other sites you visit can't use it. The binaries aren't code-signed: Windows
 SmartScreen and macOS Gatekeeper will warn the first time. Chrome may ask for permission to access devices on
 your local network.
 

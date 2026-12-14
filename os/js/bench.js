@@ -292,22 +292,36 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   // ── cables ────────────────────────────────────────────────────────────────
   // Both leads leave the jacks to the left, lie on the plate, drop over its left edge
   // and curve round the front of the bench to the right, where the PSU and switch are.
-  const PL = { x0: PLATE.x - PLATE.w / 2 - 0.15, x1: PLATE.x + PLATE.w / 2 + 0.15, z1: PLATE.z + PLATE.d / 2 + 0.15 };
+  const PL = { x0: PLATE.x - PLATE.w / 2 - 0.15, x1: PLATE.x + PLATE.w / 2 + 0.15, z0: PLATE.z - PLATE.d / 2 - 0.15, z1: PLATE.z + PLATE.d / 2 + 0.15 };
+  // a cable that rests on whatever is under it: no point dips into the plate or the desk
+  const cable = (pts, r, mat, seg, rad = 10) => {
+    const pts2 = new THREE.CatmullRomCurve3(pts, false, "centripetal").getSpacedPoints(seg * 2).map((p) => {
+      const floor = p.x > PL.x0 && p.x < PL.x1 && p.z > PL.z0 && p.z < PL.z1 ? plateTop : 0;
+      if (p.y < floor + r) p.y = floor + r;
+      return p;
+    });
+    return tube(pts2, r, mat, seg, rad);
+  };
+  // the far ends run off into the fog, past where the PSU and switch would be
+  const away = (y, dz) => [V(60, y, PL.z1 - 5 + dz), V(90, y, PL.z1 - 8 + dz), V(160, y, PL.z1 - 11 + dz)];
   const plugEnd = W(V(-10.4, plugY, 1.1));
   const pw = 0.22;
-  scene.add(tube([plugEnd, plugEnd.clone().add(V(-1.1, -0.5, 0.15)), V(PL.x0 + 2.2, plateTop + pw, plugEnd.z + 0.6), V(PL.x0 + 0.4, plateTop + pw - 0.05, plugEnd.z + 1.1),
-    V(PL.x0 - 0.5, plateTop - 0.25, plugEnd.z + 1.4), V(PL.x0 - 1.3, pw, plugEnd.z + 2.2), V(PL.x0 - 1.6, pw, PL.z1 - 0.5), V(PL.x0 + 3, pw, PL.z1 + 3.2),
-    V(8, pw, PL.z1 + 3.8), V(24, pw, PL.z1 + 2.4), V(38, pw, PL.z1 - 1), V(60, pw, PL.z1 - 6)], pw, toon(0xeeece6), 260, 10));
+  // out of the plug in a straight line, then one smooth arc over the plate's left edge
+  scene.add(cable([plugEnd, plugEnd.clone().add(V(-1.3, 0, 0.04)), plugEnd.clone().add(V(-2.7, -0.45, 0.3)), V(PL.x0 + 0.25, plateTop + pw + 0.1, plugEnd.z + 0.9),
+    V(PL.x0 - 0.9, 0.9, plugEnd.z + 1.5), V(PL.x0 - 1.6, pw, plugEnd.z + 2.6), V(PL.x0 - 1.7, pw, PL.z1 - 0.5), V(PL.x0 + 3, pw, PL.z1 + 3.2),
+    V(8, pw, PL.z1 + 3.8), V(24, pw, PL.z1 + 2.4), V(38, pw, PL.z1 - 1), ...away(pw, 0)], pw, toon(0xeeece6), 420));
   const ethEnd = W(V(-10.6, top + 0.68, ETH_Z));
   const ew = 0.33;
-  scene.add(tube([ethEnd, ethEnd.clone().add(V(-1.0, -0.6, -0.1)), V(PL.x0 + 2.4, plateTop + ew, ethEnd.z - 0.2), V(PL.x0 + 0.4, plateTop + ew - 0.05, ethEnd.z - 0.3),
-    V(PL.x0 - 0.6, plateTop - 0.25, ethEnd.z - 0.2), V(PL.x0 - 2.2, ew, ethEnd.z + 0.6), V(PL.x0 - 3.4, ew, PL.z1 - 1), V(PL.x0 + 1, ew, PL.z1 + 5.6),
-    V(8, ew, PL.z1 + 6.2), V(24, ew, PL.z1 + 4.8), V(38, ew, PL.z1 + 1.4), V(60, ew, PL.z1 - 4)], ew, toon(0x141414), 260, 10));
+  scene.add(cable([ethEnd, ethEnd.clone().add(V(-1.3, 0, -0.03)), ethEnd.clone().add(V(-2.6, -0.5, -0.15)), V(PL.x0 + 0.25, plateTop + ew + 0.1, ethEnd.z - 0.2),
+    V(PL.x0 - 1.0, 1.0, ethEnd.z + 0.1), V(PL.x0 - 2.3, ew, ethEnd.z + 1.0), V(PL.x0 - 3.4, ew, PL.z1 - 1), V(PL.x0 + 1, ew, PL.z1 + 5.6),
+    V(8, ew, PL.z1 + 6.2), V(24, ew, PL.z1 + 4.8), V(38, ew, PL.z1 + 1.4), ...away(ew, 2)], ew, toon(0x141414), 420));
   // the antenna board rests on the plate, right of the router, on its short pigtail
   const uflW = W(V(5.3, top + 0.18, 4.75));
   const antPos = V(12.5, plateTop + 0.06, 6.3);
-  scene.add(tube([uflW, uflW.clone().add(V(0.4, 0.45, 0.2)), W(V(7.4, top + 0.2, 5.0)), V(uflW.x + 2.6, plateTop + 0.08, uflW.z + 0.3),
-    antPos.clone().add(V(-2.6, 0.12, 0.35))], 0.06, thin(toon(0x101010)), 80, 6));
+  // up off the U.FL, over the board edge, a gentle fall onto the plate, then along it
+  const antIn = antPos.clone().add(V(-2.75, 0.16, 0.33));
+  scene.add(cable([uflW, uflW.clone().add(V(0.25, 0.4, 0.05)), W(V(6.6, top + 0.55, 4.95)), W(V(8.2, top - 0.2, 5.1)),
+    V(antIn.x - 1.3, plateTop + 0.08, antIn.z - 0.05), antIn], 0.06, thin(toon(0x101010)), 90, 6));
   const antTex = canvasTex(512, 220, (g, w, h) => {
     g.fillStyle = "#1a9a6e"; g.fillRect(0, 0, w, h);
     g.strokeStyle = "#d9a35a"; g.lineWidth = 9; g.lineCap = "round";
@@ -358,7 +372,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     const outDir = V(-1, 0, 0).applyQuaternion(g.quaternion);
     // USB cable off to the right, to the laptop
     const usb = toW(V(w / 2 + 0.2, 0.56, 0));
-    scene.add(tube([usb, usb.clone().add(V(1.4, 0, -0.6)), V(usb.x + 5, 0.25, usb.z - 1), V(usb.x + 12, 0.25, usb.z + 2), V(70, 0.25, usb.z + 4)], 0.17, toon(0x3a3a3d), 120, 8));
+    scene.add(tube([usb, usb.clone().add(V(1.4, 0, -0.6)), V(usb.x + 5, 0.25, usb.z - 1), V(usb.x + 12, 0.25, usb.z + 2), V(70, 0.25, usb.z + 4), V(100, 0.25, usb.z + 5), V(160, 0.25, usb.z + 6)], 0.17, toon(0x3a3a3d), 200, 8));
     return { out: outDir, pin: (i) => toW(V(-w / 2 - 0.5, 0.55, -0.9 + i * 0.45)) };
   })();
 
