@@ -87,6 +87,7 @@ const P = {
   max: '<rect x="6" y="6" width="12" height="12"/>',
   min: '<path d="M6 12.5h12"/>',
   desktop: '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>',
+  game: '<rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="15.5" cy="11" r=".9" fill="currentColor"/><circle cx="17.8" cy="13.2" r=".9" fill="currentColor"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/>',
   logout: '<path d="M14 4.5H6.5v15H14M10 12h10M16.5 8.5 20 12l-3.5 3.5"/>',
   float: '<rect x="3.5" y="8" width="12" height="12" rx="2"/><path d="M8.5 8V5.5a1.5 1.5 0 0 1 1.5-1.5h8.5A1.5 1.5 0 0 1 20 5.5V14a1.5 1.5 0 0 1-1.5 1.5H15.5"/>',
@@ -283,6 +284,7 @@ export function computerArt(size = 48) {
 }
 
 const DOC = {
+  app: ["#b3261e"],
   md: ["#5f86b3"], text: ["#8a8a8a"], code: ["#4a87c7"], image: ["#c47f2c"], model: ["#2f9686"],
   kicad: ["#3d8c48"], pdf: ["#c64640"], url: ["#4a87c7"], binary: ["#7a7a7a"],
 };

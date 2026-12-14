@@ -1,0 +1,10 @@
+#!/bin/sh
+printf '220 (vsFTPd 3.0.3)\r\n'
+while read -r line; do
+  case "$line" in
+    USER*) printf '331 Please specify the password.\r\n' ;;
+    PASS*) printf '530 Login incorrect.\r\n' ;;
+    QUIT*) printf '221 Goodbye.\r\n'; exit 0 ;;
+    *) printf '530 Please login with USER and PASS.\r\n' ;;
+  esac
+done

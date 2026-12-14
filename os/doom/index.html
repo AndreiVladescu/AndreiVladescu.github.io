@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOOM (shareware)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 "DejaVu Sans Mono", Menlo, monospace; overflow: hidden; }
+  #wrap { position: absolute; inset: 0; display: grid; place-items: center; }
+  /* the canvas must have no border or padding, or SDL's mouse coordinates are off */
+  canvas { display: block; width: min(100vw, calc(100vh * 4 / 3)); height: auto; aspect-ratio: 4 / 3; image-rendering: pixelated; background: #000; outline: none; }
+  #start { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #3a0d06, #000 70%); cursor: pointer; text-align: center; }
+  #start h1 { margin: 0 0 6px; font: 900 64px/1 Impact, "Arial Black", sans-serif; letter-spacing: 2px; color: #c8341b; text-shadow: 0 3px 0 #5c1208, 0 0 30px #ff3b1f66; }
+  #start p { margin: 4px 0; color: #bbb; }
+  #start kbd { display: inline-block; padding: 1px 6px; border: 1px solid #555; border-bottom-width: 2px; border-radius: 3px; color: #eee; background: #1a1a1a; }
+  #start .go { margin-top: 18px; display: inline-block; padding: 8px 18px; border: 2px solid #c8341b; color: #fff; background: #5c1208; font-weight: bold; }
+  #start small { display: block; margin-top: 14px; color: #777; max-width: 520px; }
+  #status { position: absolute; left: 8px; bottom: 6px; color: #888; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas></div>
+<div id="start" role="button" tabindex="0" aria-label="Click to play DOOM">
+  <div>
+    <h1>DOOM</h1>
+    <p>Shareware episode 1, <i>Knee-Deep in the Dead</i>, with sound.</p>
+    <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>←</kbd><kbd>→</kbd> turn &nbsp; <kbd>Space</kbd> fire &nbsp; <kbd>E</kbd> open &nbsp; <kbd>Shift</kbd> run &nbsp; <kbd>1</kbd>–<kbd>7</kbd> weapons &nbsp; <kbd>Esc</kbd> menu</p>
+    <span class="go">Click to play (6.8 MB)</span>
+    <small>Chocolate Doom compiled to WebAssembly (cloudflare/doom-wasm, GPL-2.0) with id Software's freely distributable shareware DOOM1.WAD.
+      The same game Andrei ported to the Hikvision intercom tablet, there with doomgeneric.</small>
+  </div>
+</div>
+<div id="status"></div>
+<script>
+  const status = (t) => (document.getElementById("status").textContent = t || "");
+  const start = document.getElementById("start");
+  let started = false;
+  function play() {
+    if (started) return;
+    started = true;
+    start.remove();
+    status("loading…");
+    const canvas = document.getElementById("canvas");
+    canvas.focus();
+    window.Module = {
+      noInitialRun: true,
+      canvas,
+      preRun: () => {
+        Module.FS.createPreloadedFile("", "doom1.wad", "doom1.wad", true, true);
+        Module.FS.createPreloadedFile("", "default.cfg", "default.cfg", true, true);
+      },
+      onRuntimeInitialized: () => {
+        status("");
+        // -nomusic: the build has no music synth; sound effects play through SDL/Web Audio
+        (window.callMain || Module.callMain)(["-iwad", "doom1.wad", "-window", "-nogui", "-nomusic", "-config", "default.cfg"]);
+        canvas.focus();
+      },
+      print: (t) => console.log(t),
+      printErr: (t) => console.warn(t),
+      setStatus: (t) => status(t),
+      monitorRunDependencies: () => {},
+    };
+    const s = document.createElement("script");
+    s.src = "websockets-doom.js";
+    s.onerror = () => status("couldn't load the game");
+    document.body.append(s);
+  }
+  start.addEventListener("click", play);
+  start.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+  // keep keys inside the game (arrows/space would otherwise scroll)
+  addEventListener("keydown", (e) => { if (started && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab"].includes(e.key)) e.preventDefault(); }, { capture: true });
+  document.getElementById("canvas").addEventListener("click", (e) => e.currentTarget.focus());
+</script>
+</body>
+</html>

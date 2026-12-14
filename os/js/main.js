@@ -8,6 +8,7 @@ import { buildKB } from "./kb.js";
 import { launchBrowser } from "./apps/browser.js";
 import { launchFiles } from "./apps/files.js";
 import { launchTerminal } from "./apps/terminal.js";
+import { launchDoom } from "./apps/doom.js";
 import { openText, openImage, openUrl, openInfo, openLocked } from "./apps/viewers.js";
 
 const $ = (s) => document.querySelector(s);
@@ -30,7 +31,8 @@ async function main() {
     files: { name: "Files", icon: "files", desc: "Projects and documents", run: (a) => launchFiles(os, a) },
     terminal: { name: "Terminal", icon: "terminal", desc: "A small zsh-like shell", run: (a) => launchTerminal(os, a) },
     assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
-    linux: { name: "Linux VM", icon: "linux", desc: "Boot a real Linux 6.8 kernel (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
+    linux: { name: "Linux VM (Debian)", icon: "linux", desc: "Debian 12 in your browser: apt, nmap, gdb, xxd (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
+    doom: { name: "DOOM (shareware)", icon: "game", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
     settings: { name: "System Settings", icon: "settings", desc: "Theme, background and desklets", run: () => launchSettings(os) },
     webgpu: { name: "WebGPU help", icon: "info", desc: "Turn on WebGPU so the AI can run here", run: () => os.wm.open({ title: "WebGPU help", icon: "info", app: "info", dialog: true,
       size: { w: 520, h: 420 }, body: h("div", { class: "vw-md md", html: webgpuHelpHtml() }) }) },
@@ -50,6 +52,7 @@ async function main() {
       case "md": case "text": case "code": return openText(os, node, parts);
       case "image": return openImage(os, node, parts);
       case "url": return openUrl(os, node);
+      case "app": return os.openApp(node.meta.launch);
       case "model": return (await import("./apps/model.js")).openModel(os, node, parts);
       case "kicad": return (await import("./apps/kicad.js")).openKicad(os, node, parts);
       case "pdf": return openInfo(os, node, parts, "PDFs open best on GitHub.");
@@ -152,11 +155,11 @@ async function main() {
   // ── first windows ──
   document.body.classList.add("up");
   const W = os.wm.W, H = os.wm.H, left = icons.offsetWidth;
-  const roomRight = W >= 1400 && os.appearance.state.desklet === "on" ? 440 : 0;
+  const roomRight = W >= 1400 && (os.appearance.desklets.on("contrib") || os.appearance.desklets.on("activity")) ? 420 : 0;
   launchBrowser(os, W >= 760 ? { url: "classic/", pos: { x: left + 14, y: 14 }, size: { w: Math.min(1240, W - left - 28 - roomRight), h: H - 28 } } : { url: "classic/" });
   if (W >= 1500) {
     const tw = 700, th = 440;
-    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - 130, y: H - th - 24 } }); // clear of the corner folder
+    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - (roomRight ? roomRight + 16 : 130), y: H - th - 24 } }); // clear of the desklets and the corner folder
   }
   const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   if (deep) {

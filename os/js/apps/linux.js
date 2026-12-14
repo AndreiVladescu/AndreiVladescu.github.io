@@ -1,8 +1,12 @@
-// Real Linux: Buildroot 2024.05 / Linux 6.8.12 on an emulated x86 PC (v86),
-// wired to xterm.js through the serial console. Downloads ~12 MB on first boot.
+// Real Linux: Debian 12 (i386, kernel 6.1) on an emulated x86 PC (v86), wired to
+// xterm.js through the serial console. The root filesystem is 9p: each file is
+// fetched (zstd-compressed) only when the guest first reads it, so booting
+// downloads ~25 MB and `apt install nmap` a few MB more. apt uses a local
+// repository inside the image (the VM has no internet).
 import { h, loadCss } from "../util.js";
 
 const V = new URL("../../vendor/", import.meta.url).href;
+const VM = new URL("../../vm/debian/", import.meta.url).href;
 let running = null;
 
 export async function launchLinux(os) {
@@ -11,9 +15,9 @@ export async function launchLinux(os) {
   const box = h("div", { class: "lx-term" });
   const bar = h("div", { class: "lx-bar" }, h("span", { class: "lx-dot" }), h("span", { class: "lx-status" }, "starting…"));
   const body = h("div", { class: "linux" }, bar, box);
-  let emulator = null, term = null, fit = null;
+  let emulator = null, term = null, fit = null, booted = false;
   const win = os.wm.open({
-    title: "root@buildroot: ~ (Linux 6.8.12 on v86)", icon: "linux", app: "linux", body,
+    title: "root@workbench: ~ (Debian 12 on v86)", icon: "linux", app: "linux", body,
     onClose: () => { running = null; try { emulator?.destroy(); } catch {} term?.dispose(); },
     onResize: () => { try { fit?.fit(); } catch {} },
   });
@@ -37,17 +41,17 @@ export async function launchLinux(os) {
     term.open(box);
     fit.fit();
     term.writeln("\x1b[1;32m▌\x1b[0m Booting a \x1b[1mreal\x1b[0m Linux kernel inside your browser.");
-    term.writeln("\x1b[1;32m▌\x1b[0m v86 emulates an x86 PC in WebAssembly; the guest is Buildroot with Linux 6.8.12.");
-    term.writeln("\x1b[1;32m▌\x1b[0m Files from the desktop are in \x1b[1m/mnt\x1b[0m. No network. Close the window to power off.\r\n");
+    term.writeln("\x1b[1;32m▌\x1b[0m v86 emulates an x86 PC in WebAssembly; the guest is Debian 12 (bookworm), kernel 6.1.");
+    term.writeln("\x1b[1;32m▌\x1b[0m Files stream in as they're used (~25 MB to boot). First boot takes ~30-60 s.\r\n");
 
     emulator = new V86({
       wasm_path: V + "v86/v86.wasm",
       bios: { url: V + "v86/seabios.bin" },
       vga_bios: { url: V + "v86/vgabios.bin" },
-      bzimage: { url: V + "v86/buildroot-bzimage68.bin", size: 10068480 },
-      cmdline: "tsc=reliable mitigations=off random.trust_cpu=on",
-      filesystem: {},
-      memory_size: 128 * 1024 * 1024,
+      bzimage_initrd_from_filesystem: true,
+      cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 quiet loglevel=3 tsc=reliable mitigations=off random.trust_cpu=on",
+      filesystem: { basefs: { url: VM + "debian-fs.json" }, baseurl: VM + "flat/" },
+      memory_size: 512 * 1024 * 1024,
       vga_memory_size: 2 * 1024 * 1024,
       autostart: true,
       disable_keyboard: true,
@@ -56,25 +60,27 @@ export async function launchLinux(os) {
     });
 
     emulator.add_listener("download-progress", (e) => {
-      if (e.file_name?.includes("bzimage") && e.lengthComputable) status(`downloading kernel ${(e.loaded / 1048576).toFixed(1)} / ${(e.total / 1048576).toFixed(1)} MB`);
+      if (!booted) status(`loading ${e.file_name?.includes("fs.json") ? "file list" : "files"}…`, "boot");
     });
     emulator.add_listener("emulator-ready", async () => {
       status("booting…", "boot");
       const enc = new TextEncoder();
       const files = {
-        "README.txt": `Hi! This is a real Linux ${"6.8.12"} kernel running in your browser.\n\n` +
-          `Try: uname -a, cat /proc/cpuinfo, ls /bin, top, vi /mnt/README.txt\n` +
+        "README.txt": `Hi! This is Debian 12 running in your browser (v86 emulates the PC).\n\n` +
+          `Try:  uname -a   xxd /bin/ls | head   file /usr/bin/*sh   apt install nmap   nmap -sV target.lab\n` +
           `The rest of the site (projects, AI assistant) lives on the desktop behind this window.\n`,
         "about-andrei.md": os.fs.children.get("home").children.get("andrei").children.get("about-me.md").meta.content,
         "projects.txt": os.data.projects.map((p) => `${p.name}\n    ${p.desc}\n    ${p.repo ? "https://github.com/" + p.repo : ""}`).join("\n\n") + "\n",
       };
+      // Docker owns /etc/hosts while building the image, so the lab's names are written here
+      try { await emulator.create_file("/etc/hosts", enc.encode("127.0.0.1 localhost\n127.0.1.1 workbench\n10.13.37.1 workbench.lab\n10.13.37.20 target.lab target\n")); } catch (e) { console.warn(e); }
       for (const [name, text] of Object.entries(files)) {
-        try { await emulator.create_file("/" + name, enc.encode(text)); } catch (e) { console.warn(e); }
+        try { await emulator.create_file("/root/desktop/" + name, enc.encode(text)); } catch (e) { console.warn(e); }
       }
     });
 
     const dec = new TextDecoder();
-    let pending = [], scheduled = false, booted = false;
+    let pending = [], scheduled = false;
     emulator.add_listener("serial0-output-byte", (b) => {
       pending.push(b);
       if (!scheduled) {
@@ -84,10 +90,11 @@ export async function launchLinux(os) {
           const chunk = dec.decode(new Uint8Array(pending), { stream: true });
           pending = [];
           term.write(chunk);
-          if (!booted && /~% $/.test(chunk)) {
+          if (!booted && /% \S*$/.test(chunk.replace(/\x1b\[[0-9;]*m/g, ""))) {
             booted = true;
-            status("running · Buildroot 2024.05.2 · i686 · 128 MB RAM", "on");
-            emulator.serial0_send("clear; cat /mnt/README.txt\n");
+            status("running · Debian 12 · i686 · 512 MB RAM · no internet", "on");
+            const { cols, rows } = term;
+            emulator.serial0_send(`stty cols ${cols} rows ${rows}\n`);
           }
         });
       }

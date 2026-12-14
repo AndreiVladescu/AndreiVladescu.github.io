@@ -1,4 +1,4 @@
-// AI assistant: Qwen3-0.6B running locally in the visitor's browser via WebLLM (WebGPU).
+// AI assistant: Qwen3-0.6B (or the optional 1.7B) running locally in the visitor's browser via WebLLM (WebGPU).
 // It only ever sees the public knowledge base from kb.js. Without WebGPU it falls
 // back to plain search over the same facts.
 import { h, icon, esc, markdown } from "../util.js";
@@ -6,7 +6,12 @@ import { DESKTOP, HOME } from "../vfs.js";
 import { webgpuHelpHtml } from "../webgpu-help.js";
 
 const WEBLLM = "https://esm.run/@mlc-ai/web-llm@0.2.89";
-const MODELS = { f16: "Qwen3-0.6B-q4f16_1-MLC", f32: "Qwen3-0.6B-q4f32_1-MLC" };
+const MODELS = {
+  fast: { name: "Qwen3-0.6B", label: "Fast · Qwen3-0.6B", size: "about 340 MB", f16: "Qwen3-0.6B-q4f16_1-MLC", f32: "Qwen3-0.6B-q4f32_1-MLC" },
+  smart: { name: "Qwen3-1.7B", label: "Smarter · Qwen3-1.7B", size: "about 940 MB", f16: "Qwen3-1.7B-q4f16_1-MLC", f32: "Qwen3-1.7B-q4f32_1-MLC" },
+};
+const PICK = "ai.model";
+const picked = () => (MODELS[localStorage.getItem(PICK)] ? localStorage.getItem(PICK) : "fast");
 const SUGGEST = [
   "What does Andrei work on?",
   "How did he get root on the Hikvision tablet?",
@@ -33,16 +38,27 @@ const keepOn = () => localStorage.getItem(KEEP) === "1";
 async function cacheNames() {
   try { return (await caches.keys()).filter((n) => /webllm/i.test(n)); } catch { return []; }
 }
-export async function modelCached() {
+/** Is a model's weights in the cache? key: "fast" / "smart", or nothing for any model. */
+export async function modelCached(key) {
+  const name = key && MODELS[key].name;
   for (const n of await cacheNames()) {
-    try { if ((await (await caches.open(n)).keys()).some((r) => /params_shard|\.bin/.test(r.url))) return true; } catch {}
+    try { if ((await (await caches.open(n)).keys()).some((r) => /params_shard|\.bin/.test(r.url) && (!name || r.url.includes(name)))) return true; } catch {}
   }
   return false;
 }
-export async function purgeModel() {
+/** Delete cached models: one ("fast"/"smart") or all of them. */
+export async function purgeModel(key) {
   const names = await cacheNames();
-  await Promise.all(names.map((n) => caches.delete(n)));
-  return names.length > 0;
+  if (!key) {
+    await Promise.all(names.map((n) => caches.delete(n)));
+    return names.length > 0;
+  }
+  let any = false;
+  for (const n of names) {
+    const c = await caches.open(n);
+    for (const r of await c.keys()) if (r.url.includes(MODELS[key].name)) { await c.delete(r); any = true; }
+  }
+  return any;
 }
 /** Called once when the desktop starts. */
 export async function assistantStartup(os) {
@@ -63,9 +79,10 @@ export function launchAssistant(os, { question } = {}) {
   const ta = h("textarea", { class: "ai-in", rows: "1", placeholder: "Ask about Andrei's projects…", "aria-label": "Question" });
   const sendBtn = h("button", { class: "ai-send", "aria-label": "Send", title: "Send (Enter)", html: icon("send", 17) });
   const chip = h("span", { class: "ai-chip" });
+  const sub = h("small", {}, `${MODELS[picked()].name} · runs in your browser`);
   const head = h("div", { class: "ai-head" },
     h("span", { class: "ai-logo", html: icon("spark", 18) }),
-    h("div", {}, h("b", {}, "Ask about Andrei"), h("small", {}, "Qwen3-0.6B · runs in your browser")), chip);
+    h("div", {}, h("b", {}, "Ask about Andrei"), sub), chip);
   const keepBox = h("input", { type: "checkbox", checked: keepOn() || null, onchange: async () => {
     localStorage.setItem(KEEP, keepBox.checked ? "1" : "0");
     if (keepBox.checked) {
@@ -83,8 +100,25 @@ export function launchAssistant(os, { question } = {}) {
     os.notify("Model deleted", "The assistant's model was removed from this device.", "info");
   } }, "Forget the model now");
   const usage = h("span", {});
+  const modelSel = h("select", { class: "ai-model", "aria-label": "Model", title: "Which model to run",
+    onchange: () => switchModel(modelSel.value) },
+    ...Object.entries(MODELS).map(([k, m]) => h("option", { value: k, selected: k === picked() || null }, `${m.label} (${m.size.replace("about ", "")})`)));
+  async function switchModel(key) {
+    const old = picked();
+    if (key === old) return;
+    localStorage.setItem(PICK, key);
+    sub.textContent = `${MODELS[key].name} · runs in your browser`;
+    const wasOn = !!engine || !!loading;
+    try { engine?.interruptGenerate?.(); await engine?.unload?.(); } catch {}
+    engine = null; loading = null; os.setAIStatus?.("off"); setChip();
+    await purgeModel(old); // don't keep two models around
+    refreshFoot();
+    if (wasOn) load(bubble("bot", `<p>Switching to <b>${MODELS[key].name}</b> (${MODELS[key].size})…</p>`));
+    else bubble("bot", `<p>Next answer will use <b>${MODELS[key].name}</b> (${MODELS[key].size} download).</p>`);
+  }
   async function refreshFoot() {
     const cached = await modelCached();
+    modelSel.value = picked();
     forget.hidden = !cached;
     const est = await navigator.storage?.estimate?.().catch(() => null);
     usage.textContent = cached && est?.usage > 5e6 ? ` · this site uses ${Math.round(est.usage / 1048576)} MB here` : "";
@@ -93,7 +127,7 @@ export function launchAssistant(os, { question } = {}) {
     h("form", { class: "ai-form", onsubmit: (e) => { e.preventDefault(); send(); } }, ta, sendBtn),
     h("div", { class: "ai-foot" },
       h("span", {}, "Runs on your device; only knows public info and can be wrong.", usage),
-      h("span", { style: "display:flex;gap:12px;align-items:center" }, h("label", { class: "ai-keep" }, keepBox, "Keep the model on this device"), forget)));
+      h("span", { style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap" }, modelSel, h("label", { class: "ai-keep" }, keepBox, "Keep the model on this device"), forget)));
   const win = os.wm.open({ title: "Assistant", icon: "spark", app: "assistant", body, onClose: async () => {
     instance = null;
     try { engine?.interruptGenerate?.(); await engine?.unload?.(); } catch {}
@@ -149,6 +183,7 @@ export function launchAssistant(os, { question } = {}) {
     if (!p) return;
     const acts = [h("button", { class: "ai-act", onclick: () => os.openPath([...DESKTOP, p.name]) }, h("span", { html: icon("folder", 13) }), "Open the folder")];
     if (p.site) acts.push(h("button", { class: "ai-act", onclick: () => os.openApp("browser", { url: p.site }) }, h("span", { html: icon("globe", 13) }), "Read the write-up"));
+    if (/doom/i.test(p.name)) acts.push(h("button", { class: "ai-act", onclick: () => os.openApp("doom") }, h("span", { html: icon("game", 13) }), "Play DOOM"));
     const pcb = (p.tree || []).find((e) => e.p.endsWith(".kicad_pcb") && !/template/i.test(e.p));
     if (pcb) acts.push(h("button", { class: "ai-act", onclick: async () => {
       const parts = [...DESKTOP, p.name, ...pcb.p.split("/")];
@@ -193,9 +228,17 @@ export function launchAssistant(os, { question } = {}) {
   }
 
   function offerLoad(q, chunks) {
-    const el = bubble("bot", "<p>To answer in my own words I need to download a small language model (<b>about 350 MB</b>). It runs on your GPU; nothing you type is sent anywhere. It's deleted when you close this window, unless you tick <i>Keep the model on this device</i> below.</p>");
+    const el = bubble("bot", "<p>To answer in my own words I need to download a language model. It runs on your GPU; nothing you type is sent anywhere. It's deleted when you close this window, unless you tick <i>Keep the model on this device</i> below.</p>" +
+      `<p><b>Fast</b>: Qwen3-0.6B, ${MODELS.fast.size}. <b>Smarter</b>: Qwen3-1.7B, ${MODELS.smart.size}, makes fewer mistakes but needs a decent GPU.</p>`);
+    const go = (key) => async () => {
+      btns.remove();
+      if (key !== picked()) { localStorage.setItem(PICK, key); modelSel.value = key; sub.textContent = `${MODELS[key].name} · runs in your browser`; }
+      await load(el);
+      if (engine) llmAnswer(q, chunks);
+    };
     const btns = h("div", { class: "ai-load" },
-      h("button", { class: "btn primary", onclick: async () => { btns.remove(); await load(el); if (engine) llmAnswer(q, chunks); } }, "Download & run the model"),
+      h("button", { class: "btn" + (picked() === "fast" ? " primary" : ""), onclick: go("fast") }, `Fast model (${MODELS.fast.size.replace("about ", "")})`),
+      h("button", { class: "btn" + (picked() === "smart" ? " primary" : ""), onclick: go("smart") }, `Smarter model (${MODELS.smart.size.replace("about ", "")})`),
       h("button", { class: "btn", onclick: () => { btns.remove(); searchAnswer(q, chunks, "Here's what the site says:"); } }, "Just search the site"));
     el.append(btns);
   }
@@ -209,7 +252,8 @@ export function launchAssistant(os, { question } = {}) {
         loading = (async () => {
           const adapter = await navigator.gpu.requestAdapter();
           if (!adapter) throw new Error("No WebGPU adapter available.");
-          const model = adapter.features.has("shader-f16") ? MODELS.f16 : MODELS.f32;
+          const m = MODELS[picked()];
+          const model = adapter.features.has("shader-f16") ? m.f16 : m.f32;
           const webllm = await import(/* @vite-ignore */ WEBLLM);
           return webllm.CreateMLCEngine(model, {
             initProgressCallback: (p) => {
@@ -221,12 +265,15 @@ export function launchAssistant(os, { question } = {}) {
         })();
         setChip();
       }
-      engine = await loading;
+      const mine = loading;
+      const eng = await mine;
+      if (loading !== mine) { try { await eng.unload(); } catch {} bar.remove(); label.remove(); return; } // switched model meanwhile
+      engine = eng;
       sessionStorage.setItem("ai.session", "1");
       os.setAIStatus?.("ready");
       refreshFoot();
       bar.remove(); label.remove();
-      os.notify("Assistant ready", "Qwen3-0.6B is loaded and running on your GPU.", "spark", 3000);
+      os.notify("Assistant ready", `${MODELS[picked()].name} is loaded and running on your GPU.`, "spark", 3000);
     } catch (e) {
       console.error(e);
       loading = null;
@@ -243,7 +290,14 @@ export function launchAssistant(os, { question } = {}) {
     sendBtn.onclick = (e) => { e.preventDefault(); engine.interruptGenerate(); };
     const el = bubble("bot", '<span class="ai-typing"><i></i><i></i><i></i></span>');
     const b = el.querySelector(".ai-bubble");
-    const facts = [...chunks.map((c) => `[${c.title}] ${c.text}`), os.kb.core].map((f) => "- " + f).join("\n");
+    // The 1.7B model loses the GPU device past ~640 prompt tokens on some drivers, so it gets a tighter budget.
+    const budget = picked() === "smart" ? 1500 : 7000;
+    let left = budget;
+    const facts = [...chunks.map((c) => `[${c.title}] ${c.text}`), os.kb.core].map((f) => {
+      const t = f.length > left ? f.slice(0, Math.max(0, left)).replace(/\s+\S*$/, "") + "…" : f;
+      left -= t.length;
+      return t.length > 40 ? "- " + t : "";
+    }).filter(Boolean).join("\n");
     const system =
       `You are the friendly guide on ${os.profile.name}'s personal website, which looks like a Linux desktop. Visitors ask about him and his projects.\n` +
       `Rules:\n- Use ONLY the FACTS below. If they don't contain the answer, say you don't know and suggest contacting him by email or LinkedIn.\n` +
@@ -281,7 +335,7 @@ export function launchAssistant(os, { question } = {}) {
   instance = { win, ask };
   // A kept model loads straight from the cache, no prompt needed.
   if (!engine && !loading && navigator.gpu && keepOn()) {
-    modelCached().then((c) => { if (c && !engine && !loading) load(bubble("bot", "<p>Loading the model saved on this device…</p>")); });
+    modelCached(picked()).then((c) => { if (c && !engine && !loading) load(bubble("bot", "<p>Loading the model saved on this device…</p>")); });
   }
   if (question) ask(question);
   setTimeout(() => ta.focus(), 50);

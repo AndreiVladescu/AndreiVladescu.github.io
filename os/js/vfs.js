@@ -48,6 +48,8 @@ export function buildFS(data, profile) {
       dir.add(new Node("README.md", "file", { content: `# ${p.title}\n\n${p.desc}\n` }));
     }
     if (p.site) dir.add(new Node("Website.url", "file", { url: p.site, content: `[InternetShortcut]\nURL=${p.site}\n` }));
+    // the DOOM project gets the game itself (shareware, playable in a window)
+    if (/doom/i.test(p.name)) dir.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000 }));
     desktop.add(dir);
     mk(projectsDir, SECTION_DIR[p.section] || p.section).add(dir);
   }
@@ -131,13 +133,14 @@ const NAMES = { makefile: "code", dockerfile: "code", license: "text", readme: "
 
 export function kind(node) {
   if (node.type === "dir") return node.meta.locked ? "locked" : "dir";
+  if (node.meta.launch) return "app";
   const n = node.name.toLowerCase();
   if (NAMES[n]) return NAMES[n];
   const ext = n.includes(".") ? n.split(".").pop() : "";
   return EXT[ext] || "binary";
 }
 
-export const KIND_ICON = { dir: "folder", locked: "lock", md: "text", text: "text", code: "code", image: "image", model: "cube", kicad: "chip", pdf: "pdf", url: "link", binary: "file" };
+export const KIND_ICON = { app: "game", dir: "folder", locked: "lock", md: "text", text: "text", code: "code", image: "image", model: "cube", kicad: "chip", pdf: "pdf", url: "link", binary: "file" };
 
 /** Walk every node (for the launcher's search). */
 export function* walk(node, parts = []) {

@@ -1,0 +1,4 @@
+#!/bin/sh
+printf 'workbench lab service v1.0\nsay "hello": '
+read -r w
+case "$w" in hello*) printf 'flag{y0u_f0und_th3_w0rkb3nch_s3rv1c3}\n' ;; *) printf 'nope.\n' ;; esac

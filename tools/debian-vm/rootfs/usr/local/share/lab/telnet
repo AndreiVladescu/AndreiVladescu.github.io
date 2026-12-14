@@ -1,0 +1,4 @@
+#!/bin/sh
+printf '\r\nDS-KH6320 login: '
+read -r u; printf 'Password: '; read -r p
+printf '\r\nLogin incorrect (hint: the real one took a chip-off, see the Hikvision folder)\r\n'

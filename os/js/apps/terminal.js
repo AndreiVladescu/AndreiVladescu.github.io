@@ -61,7 +61,7 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
     cat: "print a file", tree: "show a folder tree", open: "open a file or folder in its app", fastfetch: "system info",
     projects: "list Andrei's projects", about: "about Andrei", contact: "how to reach Andrei",
     "git log": "latest commits of the project you're in", ask: "ask the AI assistant, e.g. ask what is LibrePLC32?",
-    boot: "boot a real Linux 6.8 kernel in your browser", webgpu: "how to turn on WebGPU (for the AI) in this browser", clear: "clear the screen", history: "command history",
+    boot: "boot Debian 12 in your browser (real kernel, apt, nmap)", webgpu: "how to turn on WebGPU (for the AI) in this browser", doom: "play DOOM (shareware, with sound)", clear: "clear the screen", history: "command history",
     whoami: "", uname: "", date: "", uptime: "", echo: "", exit: "close this terminal",
   };
   C.help = () => {
@@ -227,7 +227,9 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
     g.steps.forEach((st, i) => print(`  ${i + 1}. ${st.replace(/<(?!\/?(b|code)>)[^>]*>/g, "")}`));
     text(g.note, "t-dim");
   };
-  C.boot = C.qemu = C.v86 = C.linux = () => { text("Starting a real Linux kernel in a new window…", "t-dim"); os.openApp("linux"); };
+  C.doom = () => { text("Rip and tear. Opening DOOM in a new window…", "t-dim"); os.openApp("doom"); };
+  C.boot = C.qemu = C.v86 = C.linux = () => { text("Booting Debian 12 in a new window (real kernel, real apt)…", "t-dim"); os.openApp("linux"); };
+  C.apt = C["apt-get"] = () => { text("This shell is simulated. For real apt (nmap, gdb, tcpdump…), type boot to start Debian.", "t-dim"); };
   C.neofetch = C.fastfetch = async () => {
     const gpu = await gpuName();
     const user = `guest@${HOST}`;

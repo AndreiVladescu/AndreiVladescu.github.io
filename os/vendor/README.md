@@ -22,8 +22,27 @@ Loaded from a CDN only when a visitor uses the feature:
 
 ## Wallpaper images (`os/wallpaper/`)
 
-Public domain NASA imagery, downscaled to 2048×1024 / 1024×512 (copies from Wikimedia Commons):
+Downscaled to 2048×1024 (Moon 1024×512), copies from Wikimedia Commons:
 
-- `earth_day.jpg`: Blue Marble, *Land_shallow_topo_2048* (NASA Visible Earth)
-- `earth_night.jpg`: *The Earth at Night* city lights (NASA / NOAA)
-- `moon.jpg`: LRO / LROC colour map, *lroc_color_poles_1k* (NASA Scientific Visualization Studio)
+- `earth_day.jpg`: Blue Marble, *Land_shallow_topo_2048* (NASA Visible Earth), public domain
+- `earth_night.jpg`: *The Earth at Night* (NASA / NOAA), public domain; used for the faint night-side ground
+- `moon.jpg`: LRO / LROC colour map, *lroc_color_poles_1k* (NASA Scientific Visualization Studio), public domain
+- `earth_lights.jpg`, `earth_normal.jpg`, and `earth_data.jpg` (clouds in red, ocean mask in green): from
+  [Solar System Scope](https://www.solarsystemscope.com/textures/) 2K Earth maps (night lights, normal, clouds, specular),
+  based on NASA data, **CC BY 4.0**, © INOVE / Solar System Scope
+
+## DOOM (`os/doom/`)
+
+- `websockets-doom.js`, `websockets-doom.wasm`: Chocolate Doom compiled to WebAssembly by
+  [cloudflare/doom-wasm](https://github.com/cloudflare/doom-wasm) (GPL-2.0; source there and at
+  [chocolate-doom](https://github.com/chocolate-doom/chocolate-doom)); this build is from the npm package
+  `@nicejsisverycool/tizendoom` 0.1.6. Multiplayer is not used.
+- `doom1.wad`: DOOM shareware v1.9 (md5 `f0cefca49926d00903cf57551d901abe`), © id Software, freely
+  redistributable unmodified under the shareware licence. `default.cfg` is the engine's config with browser-friendly keys.
+
+## Debian VM (`os/vm/debian/`)
+
+Debian 12 (bookworm) i386 with kernel `linux-image-686`, built with Docker and converted with v86's
+`tools/fs2json.py` / `tools/copy-to-sha256.py` (zstd). `debian-fs.json` is the file tree; `flat/` holds each file
+once, named by its SHA-256. Packages keep their own licences (see `/usr/share/doc/*/copyright` in the guest);
+sources are at [sources.debian.org](https://sources.debian.org/). The build recipe is in `tools/debian-vm/`.

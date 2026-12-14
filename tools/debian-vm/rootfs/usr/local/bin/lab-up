@@ -1,0 +1,15 @@
+#!/bin/bash
+# A tiny practice network on a dummy interface: this machine is 10.13.37.1,
+# "target.lab" is 10.13.37.20 with a few (fake, harmless) services to find with nmap.
+modprobe dummy 2>/dev/null
+ip link add lab0 type dummy 2>/dev/null
+ip addr add 10.13.37.1/24 dev lab0 2>/dev/null
+ip addr add 10.13.37.20/24 dev lab0 2>/dev/null
+ip link set lab0 up
+T=10.13.37.20; B=/usr/local/share/lab
+busybox httpd -p $T:80 -h /srv/lab/www
+busybox httpd -p $T:8080 -h /srv/lab/www/admin
+setsid busybox nc -ll -p 21 -e $B/ftp >/dev/null 2>&1 &
+setsid busybox nc -ll -p 22 -e $B/ssh >/dev/null 2>&1 &
+setsid busybox nc -ll -p 23 -e $B/telnet >/dev/null 2>&1 &
+setsid busybox nc -ll -p 1337 -e $B/flag >/dev/null 2>&1 &

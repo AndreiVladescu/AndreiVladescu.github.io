@@ -1,0 +1,9 @@
+
+  Debian 12 (bookworm), i686, running in your browser on v86.  No internet.
+
+  Preinstalled: xxd hexdump file strings objdump readelf python3 curl jq nano vim htop
+  apt works from a local repository:   apt list   then e.g.   apt install nmap
+     nmap ncat netcat tcpdump socat strace ltrace gdb binwalk git sl cowsay figlet
+  Practice lab: target.lab (10.13.37.20)   try   nmap target.lab   then   nmap -sV -p21-23,1337 target.lab
+  Desktop files: ~/desktop       Close the window to power off.
+
