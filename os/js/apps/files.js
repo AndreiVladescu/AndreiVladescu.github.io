@@ -66,7 +66,7 @@ export function launchFiles(os, { path = DESKTOP } = {}) {
       const item = h("div", { class: `fm-item k-${k}`, role: "option", tabindex: "-1", title: child.name,
         ondblclick: () => open(child), onclick: (e) => { select(item); if (e.detail === 1 && matchMedia("(pointer: coarse)").matches) open(child); },
         onkeydown: (e) => { if (e.key === "Enter") open(child); } },
-        h("div", { class: "fm-ic", html: k === "dir" || k === "locked" ? folderArt(view === "grid" ? 48 : 20, { locked: k === "locked" }) : docArt(child.name, k, view === "grid" ? 48 : 20) },
+        h("div", { class: "fm-ic", html: k === "dir" || k === "locked" ? folderArt(view === "grid" ? 52 : 20, { locked: k === "locked", thumb: view === "grid" ? child.meta.project?.thumb : null }) : docArt(child.name, k, view === "grid" ? 48 : 20) },
           k === "locked" && view === "grid" ? h("span", { class: "stamp sm" }, "CONFIDENTIAL") : null),
         h("span", { class: "fm-name" }, child.name),
         view === "list" ? h("span", { class: "fm-size" }, child.type === "dir" ? (k === "locked" ? "locked" : `${child.children.size} items`) : fmtSize(child.size)) : null);

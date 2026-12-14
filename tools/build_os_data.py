@@ -22,6 +22,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
@@ -32,7 +33,9 @@ PROFILE = os.path.join(OUT, "profile.json")       # hand-written, public facts o
 CACHE = os.environ.get("OS_DATA_CACHE")            # optional dir to cache API replies
 USER = "AndreiVladescu"
 TREE_LIMIT = 400                                   # entries kept per repo
-README_CHARS = 1600                                # README excerpt fed to the assistant
+README_CHARS = 9000                                # README text fed to the assistant
+WRITEUP_CHARS = 9000                               # write-up page text fed to the assistant
+SITE_HOST = "andreivladescu.github.io"
 
 ELECTRONICS = re.compile(
     r"pcb|kicad|esp32|hardware|circuit|\bboard\b|hikvision|plc|fpga|firmware|radar|uart|jtag|arduino|stm32|"
@@ -148,6 +151,31 @@ def readme_excerpt(md: str) -> str:
     return md[:README_CHARS].rsplit(" ", 1)[0] if len(md) > README_CHARS else md
 
 
+def writeup_text(url: str) -> str:
+    """Plain text of a project's public write-up page (only pages on this site)."""
+    if not url or urllib.parse.urlparse(url).hostname != SITE_HOST:
+        return ""
+    try:
+        page = get(url, raw=True)
+    except Exception as e:  # a missing write-up is not fatal
+        print(f"  ! write-up {url}: {e}", file=sys.stderr)
+        return ""
+    if not page or "Page not found" in page[:3000]:
+        return ""
+    t = re.sub(r"(?is)<(script|style|nav|footer|header|svg|noscript)[^>]*>.*?</\1>", " ", page)
+    t = re.sub(r"(?is)<(br|/p|/h[1-6]|/li|/tr|/div)[^>]*>", "\n", t)
+    t = html.unescape(re.sub(r"<[^>]+>", " ", t))
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\n\s*\n+", "\n\n", t).strip()
+    return t[:WRITEUP_CHARS].rsplit(" ", 1)[0] if len(t) > WRITEUP_CHARS else t
+
+
+def same_text(a: str, b: str) -> bool:
+    words = lambda x: set(re.findall(r"[a-z]{4,}", x.lower()[:3000]))
+    wa, wb = words(a), words(b)
+    return bool(wa and wb) and len(wa & wb) / max(1, min(len(wa), len(wb))) > 0.8
+
+
 def main() -> None:
     with open(CLASSIC) as f:
         parser = Cards()
@@ -187,7 +215,9 @@ def main() -> None:
                          pushed=info["pushed_at"][:10], created=info["created_at"][:10],
                          tree=entries[:TREE_LIMIT], truncated=len(entries) > TREE_LIMIT or tree.get("truncated", False),
                          readme_path=rd["path"] if rd else None, readme=readme_excerpt(text))
-        print(f"  {p['section']:<10} {p['name']:<45} {len(p['tree']):>4} entries")
+        w = writeup_text(site)
+        p["writeup"] = "" if same_text(w, p.get("readme", "")) else w
+        print(f"  {p['section']:<10} {p['name']:<45} {len(p['tree']):>4} entries  readme {len(p.get('readme', '')):>5}  write-up {len(p['writeup']):>5}")
         projects.append(p)
 
     # Public account facts and repo stats (unauthenticated → public repos only)
@@ -222,6 +252,14 @@ def main() -> None:
                                      "lang": r.get("language")} for r in own), key=lambda r: r["name"].lower()),
     }
     public_profile = {k: user.get(k) for k in ("bio", "location", "company", "blog") if user.get(k)}
+    # This year's contribution count, from the public honeycomb card in the profile repo
+    try:
+        card = get(f"https://raw.githubusercontent.com/{USER}/{USER}/output/basalt-contributions.svg", raw=True) or ""
+        m = re.search(r"contributions: (\d+) in (\d{4})", card)
+        if m:
+            stats["contributions"] = {"count": int(m.group(1)), "year": int(m.group(2))}
+    except Exception as e:
+        print(f"  ! contributions card: {e}", file=sys.stderr)
 
     os.makedirs(OUT, exist_ok=True)
     data = {"generated": time.strftime("%Y-%m-%d"), "user": USER, "github_public_profile": public_profile,

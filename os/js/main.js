@@ -1,5 +1,7 @@
 // A Cinnamon-style desktop that runs in the browser.
-import { h, icon, folderArt, docArt, LOGO_0X } from "./util.js";
+import { h, icon, folderArt, docArt, computerArt, LOGO_0X } from "./util.js";
+import { initAppearance, launchSettings } from "./appearance.js";
+import { webgpuHelpHtml } from "./webgpu-help.js";
 import { WM } from "./wm.js";
 import { buildFS, nodeAt, resolve, kind, DESKTOP, HOME, CONFIDENTIAL, walk, pathStr } from "./vfs.js";
 import { buildKB } from "./kb.js";
@@ -29,6 +31,9 @@ async function main() {
     terminal: { name: "Terminal", icon: "terminal", desc: "A small zsh-like shell", run: (a) => launchTerminal(os, a) },
     assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
     linux: { name: "Linux VM", icon: "linux", desc: "Boot a real Linux 6.8 kernel (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
+    settings: { name: "System Settings", icon: "settings", desc: "Theme, background and desklets", run: () => launchSettings(os) },
+    webgpu: { name: "WebGPU help", icon: "info", desc: "Turn on WebGPU so the AI can run here", run: () => os.wm.open({ title: "WebGPU help", icon: "info", app: "info", dialog: true,
+      size: { w: 520, h: 420 }, body: h("div", { class: "vw-md md", html: webgpuHelpHtml() }) }) },
   };
   os.APPS = APPS;
   os.openApp = (name, args = {}) => APPS[name].run(args);
@@ -65,13 +70,13 @@ async function main() {
   // ── desktop icons ──
   const desktopNode = nodeAt(fs, DESKTOP);
   const entries = [
-    { name: "Home", art: folderArt(48), open: () => launchFiles(os, { path: HOME }), tip: "Home folder" },
+    { name: "Home", art: computerArt(52), open: () => launchFiles(os, { path: HOME }), tip: "Home folder" },
     ...[...data.projects.map((p) => p.name), "Publications", "about-me.md", CONFIDENTIAL].map((name) => {
       const node = desktopNode.children.get(name);
       if (!node) return null;
       const k = kind(node), p = node.meta.project;
       return { name, k, tip: p ? `${p.title}\n${p.desc}` : name,
-        art: k === "dir" ? folderArt(48) : k === "locked" ? folderArt(48, { locked: true }) : docArt(name, k, 48),
+        art: k === "dir" ? folderArt(52, { thumb: p?.thumb }) : k === "locked" ? folderArt(52, { locked: true }) : docArt(name, k, 48),
         open: () => os.openPath([...DESKTOP, name]) };
     }).filter(Boolean),
   ];
@@ -88,7 +93,8 @@ async function main() {
     },
       h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, "CONFIDENTIAL") : null),
       h("span", { class: "dlabel" }, it.name));
-    icons.append(el);
+    if (it.k === "locked") { el.classList.add("corner"); $("#desktop").insertBefore(el, $("#windows")); }
+    else icons.append(el);
   }
   $("#desktop").addEventListener("pointerdown", (e) => {
     if (!e.target.closest(".dicon")) icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
@@ -96,6 +102,7 @@ async function main() {
   const fitIcons = () => icons.style.setProperty("--rows", Math.max(3, Math.floor((icons.clientHeight - 12) / 102)));
   new ResizeObserver(fitIcons).observe($("#desktop"));
 
+  initAppearance(os);
   const panel = buildPanel(os, APPS);
   const menu = buildMenu(os, APPS);
   os.menu = menu;
@@ -144,11 +151,12 @@ async function main() {
 
   // ── first windows ──
   document.body.classList.add("up");
-  const W = os.wm.W, H = os.wm.H;
-  launchBrowser(os, { url: "classic/" });
+  const W = os.wm.W, H = os.wm.H, left = icons.offsetWidth;
+  const roomRight = W >= 1400 && os.appearance.state.desklet === "on" ? 440 : 0;
+  launchBrowser(os, W >= 760 ? { url: "classic/", pos: { x: left + 14, y: 14 }, size: { w: Math.min(1240, W - left - 28 - roomRight), h: H - 28 } } : { url: "classic/" });
   if (W >= 1500) {
-    const tw = 720, th = 450;
-    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - 28, y: H - th - 24 } });
+    const tw = 700, th = 440;
+    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - 130, y: H - th - 24 } }); // clear of the corner folder
   }
   const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   if (deep) {
@@ -245,8 +253,8 @@ function buildMenu(os, APPS) {
   const desc = root.querySelector(".mn-desc");
   let items = [], sel = 0, cat = "all";
 
-  const appItems = () => Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, art: icon(a.icon, 22), run: () => os.openApp(id) }));
-  const projItems = () => os.data.projects.map((p) => ({ label: p.name, sub: p.title, art: folderArt(24), run: () => os.openPath([...DESKTOP, p.name]) }));
+  const appItems = () => Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, art: icon(a.icon, 22), app: true, run: () => os.openApp(id) }));
+  const projItems = () => os.data.projects.map((p) => ({ label: p.name, sub: p.title, art: folderArt(26, { thumb: p.thumb }), run: () => os.openPath([...DESKTOP, p.name]) }));
   const placeItems = () => [
     { label: "Home", sub: "/home/andrei", art: folderArt(24), run: () => os.openPath(HOME) },
     { label: "Desktop", sub: "~/Desktop", art: folderArt(24), run: () => os.openPath(DESKTOP) },
@@ -268,7 +276,7 @@ function buildMenu(os, APPS) {
   ];
   cats.replaceChildren(...CATS.map(([id, label]) => h("li", { role: "tab", "data-cat": id, onmouseenter: () => setCat(id), onclick: () => setCat(id) }, label)));
 
-  root.querySelector(".mn-favs").replaceChildren(...["browser", "files", "terminal", "assistant", "linux"].map((id) =>
+  root.querySelector(".mn-favs").replaceChildren(...["browser", "files", "terminal", "assistant", "linux", "settings"].map((id) =>
     h("button", { class: "mn-fav", title: APPS[id].name, "aria-label": APPS[id].name, html: icon(APPS[id].icon, 20), onclick: () => { close(); os.openApp(id); } })));
   root.querySelector(".mn-session").replaceChildren(
     h("button", { class: "mn-fav", title: "Lock screen (Super+L)", "aria-label": "Lock screen", html: icon("lock", 18), onclick: () => { close(); os.lock(); } }),
@@ -284,7 +292,11 @@ function buildMenu(os, APPS) {
     const q = input.value.trim().toLowerCase();
     cats.querySelectorAll("li").forEach((li) => li.classList.toggle("on", !q && li.dataset.cat === cat));
     if (q) {
-      const score = (it) => { const l = it.label.toLowerCase(); return l.startsWith(q) ? 3 : l.includes(q) ? 2 : (it.sub || "").toLowerCase().includes(q) ? 1 : 0; };
+      const score = (it) => {
+        const l = it.label.toLowerCase();
+        const m = l.startsWith(q) || l.split(/[\s_.-]+/).some((w) => w.startsWith(q)) ? 3 : l.includes(q) ? 2 : (it.sub || "").toLowerCase().includes(q) ? 1 : 0;
+        return m && it.app ? m + 2 : m; // applications first, like Cinnamon
+      };
       items = [...CATS[0][2](), ...files()].map((it) => [score(it), it]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).slice(0, 50).map(([, it]) => it);
       if (q.length > 3) items.push({ label: `Ask: “${input.value.trim()}”`, sub: "Send this question to the assistant", art: icon("spark", 22), run: () => os.openApp("assistant", { question: input.value.trim() }) });
     } else items = CATS.find((c) => c[0] === cat)[2]();

@@ -19,3 +19,11 @@ Loaded from a CDN only when a visitor uses the feature:
 | Qwen3-0.6B weights, MLC build | huggingface.co/mlc-ai | Apache-2.0 |
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 (STEP → mesh, OpenCascade) | jsDelivr | LGPL-2.1 |
 
+
+## Wallpaper images (`os/wallpaper/`)
+
+Public domain NASA imagery, downscaled to 2048×1024 / 1024×512 (copies from Wikimedia Commons):
+
+- `earth_day.jpg`: Blue Marble, *Land_shallow_topo_2048* (NASA Visible Earth)
+- `earth_night.jpg`: *The Earth at Night* city lights (NASA / NOAA)
+- `moon.jpg`: LRO / LROC colour map, *lroc_color_poles_1k* (NASA Scientific Visualization Studio)

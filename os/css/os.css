@@ -9,7 +9,7 @@
   --line: #181818; --line2: #3a3a3a; --line3: #474747;
   --fg: #e4e4e4; --dim: #a8a8a8; --dim2: #7a7a7a;
   --accent: #c5a07c;      /* Mint-Y Sand */
-  --sel: rgba(197, 160, 124, .30); --hover: rgba(255, 255, 255, .07);
+  --sel: rgba(197, 160, 124, .30); --sel-b: rgba(197, 160, 124, .55); --hover: rgba(255, 255, 255, .07);
   --red: #e5534b; --green: #73c27a; --yellow: #e5c07b; --blue: #6fa8dc;
   --mono: "DejaVu Sans Mono", "Ubuntu Mono", "Liberation Mono", Menlo, Consolas, monospace;
   --sans: Ubuntu, "Noto Sans", Cantarell, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -60,7 +60,7 @@ body.up #desktop { opacity: 1; }
 #windows > * { pointer-events: auto; }
 .dicon { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 2px 3px; border-radius: 4px; width: 96px; border: 1px solid transparent; }
 .dicon:hover { background: rgba(255, 255, 255, .08); }
-.dicon.sel, .dicon:focus-visible { background: var(--sel); border-color: rgba(197, 160, 124, .55); outline: none; }
+.dicon.sel, .dicon:focus-visible { background: var(--sel); border-color: var(--sel-b); outline: none; }
 .d-art { position: relative; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); }
 .dlabel { font-size: 12.5px; line-height: 1.25; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, .9); text-align: center; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 92px; }
 .dicon.sel .dlabel { -webkit-line-clamp: 5; }
@@ -227,7 +227,7 @@ body.wm-dragging iframe, body.wm-dragging canvas, body.wm-dragging kicanvas-embe
 .fm-list.list .fm-item { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 3px 12px; border-radius: 0; }
 .fm-list.list .fm-item:nth-child(even) { background: rgba(255, 255, 255, .025); }
 .fm-item:hover { background: var(--hover); }
-.fm-item.sel, .fm-list.list .fm-item.sel { background: var(--sel); border-color: rgba(197, 160, 124, .45); }
+.fm-item.sel, .fm-list.list .fm-item.sel { background: var(--sel); border-color: var(--sel-b); }
 .fm-ic { position: relative; display: grid; place-items: center; }
 .fm-name { font-size: 13px; word-break: break-word; color: #e2e2e2; }
 .fm-list.grid .fm-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
@@ -395,4 +395,56 @@ body.wm-dragging iframe, body.wm-dragging canvas, body.wm-dragging kicanvas-embe
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* ── wallpapers ───────────────────────────────────────────────────────── */
+#wallpaper { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; display: block; opacity: 0; transition: opacity 1.2s; }
+#wallpaper.on { opacity: 1; }
+body[data-bg="honeycomb"]::before {
+  background:
+    radial-gradient(60vw 50vh at 80% 15%, rgba(240, 127, 60, .16), transparent 60%),
+    radial-gradient(50vw 50vh at 10% 95%, rgba(240, 127, 60, .10), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='42' height='72'%3E%3Cpath d='M21 0l21 12v24L21 48 0 36V12zM21 48v24' fill='none' stroke='%23f07f3c' stroke-opacity='.13' stroke-width='1.2'/%3E%3C/svg%3E"),
+    #0b0b0b;
+}
+body[data-bg="honeycomb"]::after { opacity: .25; }
+
+/* ── desklet ──────────────────────────────────────────────────────────── */
+.desklet { position: absolute; top: 14px; right: 16px; width: 410px; border-radius: 8px; overflow: hidden; background: rgba(12, 12, 12, .9); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); cursor: grab; user-select: none; }
+.desklet:active { cursor: grabbing; }
+.desklet img { display: block; width: 100%; height: auto; pointer-events: none; }
+.dk-bar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 10px; font-size: 11.5px; color: #cfcfcf; background: rgba(0, 0, 0, .6); opacity: 0; transition: opacity .15s; }
+.desklet:hover .dk-bar { opacity: 1; }
+.dk-bar button { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 3px; }
+.dk-bar button:hover { background: rgba(255, 255, 255, .15); }
+
+/* the locked folder lives in the bottom-right corner */
+.dicon.corner { position: absolute; right: 12px; bottom: 10px; z-index: 0; }
+
+/* ── settings ─────────────────────────────────────────────────────────── */
+.settings { flex: 1; overflow: auto; padding: 6px 22px 20px; background: var(--view); }
+.settings h3 { font-size: 13px; font-weight: 700; color: #cfcfcf; margin: 16px 0 8px; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.st-card { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 6px; border: 2px solid transparent; background: #2d2d2d; text-align: left; cursor: pointer; }
+.st-card:hover { background: #343434; }
+.st-card.on { border-color: var(--accent); }
+.st-prev { display: block; height: 70px; border-radius: 4px; margin-bottom: 4px; border: 1px solid #1a1a1a; }
+.st-card b { font-size: 13px; font-weight: 600; }
+.st-card small { color: var(--dim); font-size: 11.5px; }
+.st-row { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.st-row input { accent-color: var(--accent); }
+.st-note { color: var(--dim2); font-size: 12px; margin-top: 18px; }
+
+/* ── assistant extras ─────────────────────────────────────────────────── */
+.ai-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ai-act { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 4px; background: #3a3a3a; border: 1px solid #1e1e1e; font-size: 12.5px; color: #e6e6e6; cursor: pointer; }
+.ai-act:hover { background: #464646; }
+.ai-act span { display: flex; color: var(--accent); }
+.ai-sg.surprise { border-color: var(--accent); }
+.ai-bubble ol { padding-left: 20px; margin: 6px 0; }
+.ai-bubble li { margin: 3px 0; }
+
+@media (max-width: 759px) {
+  .desklet { display: none; }
+  #icons { padding-bottom: 110px; }
 }

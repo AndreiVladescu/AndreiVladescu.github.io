@@ -3,17 +3,24 @@
 // back to plain search over the same facts.
 import { h, icon, esc, markdown } from "../util.js";
 import { DESKTOP, HOME } from "../vfs.js";
+import { webgpuHelpHtml } from "../webgpu-help.js";
 
 const WEBLLM = "https://esm.run/@mlc-ai/web-llm@0.2.89";
 const MODELS = { f16: "Qwen3-0.6B-q4f16_1-MLC", f32: "Qwen3-0.6B-q4f32_1-MLC" };
 const SUGGEST = [
   "What does Andrei work on?",
-  "How many electronics projects has he done?",
-  "Tell me about the Hikvision intercom research",
+  "How did he get root on the Hikvision tablet?",
+  "Why did he put Linux on a broken Kindle?",
   "What is LibrePLC32?",
+  "How many electronics projects has he done?",
   "How can I contact him?",
-  "What's in the confidential folder?",
 ];
+// Follow-up questions offered after an answer about a project, by section.
+const FOLLOW = {
+  security: ["How did he get into {t}?", "What did he find in {t}?", "What tools did he use for {t}?"],
+  hardware: ["What's on the {t} board?", "What can {t} be used for?", "Which parts does {t} use?"],
+  robotics: ["How does {t} work?", "What hardware is in {t}?", "What can {t} do?"],
+};
 
 let engine = null, loading = null, instance = null;
 
@@ -49,6 +56,7 @@ export async function assistantStartup(os) {
 export function launchAssistant(os, { question } = {}) {
   if (instance) { os.wm.focus(instance.win); if (question) instance.ask(question); return instance.win; }
   const history = [];
+  let lastQ = "", lastFollow = false;
   let busy = false;
 
   const msgs = h("div", { class: "ai-msgs", role: "log", "aria-live": "polite" });
@@ -113,7 +121,12 @@ export function launchAssistant(os, { question } = {}) {
 
   function intro() {
     const el = bubble("bot", `<p>Hi! I'm a small language model running <b>on your own GPU</b>. Ask me about ${esc(os.profile.name)}'s projects, research or how to get in touch.</p>`);
-    el.append(h("div", { class: "ai-suggest" }, ...SUGGEST.map((s) => h("button", { class: "ai-sg", onclick: () => ask(s) }, s))));
+    el.append(h("div", { class: "ai-suggest" }, ...SUGGEST.map((s) => h("button", { class: "ai-sg", onclick: () => ask(s) }, s)),
+      h("button", { class: "ai-sg surprise", onclick: () => {
+        const p = os.data.projects[Math.floor(Math.random() * os.data.projects.length)];
+        ask(`Surprise me: tell me about ${p.title}`);
+      } }, "🎲 Surprise me")));
+    if (!navigator.gpu) bubble("bot", `<p>Your browser doesn't have WebGPU turned on, so I can only search the site for now.</p>${webgpuHelpHtml()}`);
   }
 
   function sources(el, chunks) {
@@ -130,6 +143,23 @@ export function launchAssistant(os, { question } = {}) {
       if (r.kind === "pub") chips.push(h("button", { class: "ai-src", onclick: () => os.openPath([...HOME, "Documents", "Publications"]) }, h("span", { html: icon("book", 12) }), "Publications"));
     }
     if (chips.length) el.append(h("div", { class: "ai-sources" }, h("span", {}, "Sources"), ...chips));
+    // Things to do next with the main project of this answer
+    const top = chunks.find((c) => c.ref?.kind === "project");
+    const p = top && os.data.projects.find((x) => x.name === top.ref.name);
+    if (!p) return;
+    const acts = [h("button", { class: "ai-act", onclick: () => os.openPath([...DESKTOP, p.name]) }, h("span", { html: icon("folder", 13) }), "Open the folder")];
+    if (p.site) acts.push(h("button", { class: "ai-act", onclick: () => os.openApp("browser", { url: p.site }) }, h("span", { html: icon("globe", 13) }), "Read the write-up"));
+    const pcb = (p.tree || []).find((e) => e.p.endsWith(".kicad_pcb") && !/template/i.test(e.p));
+    if (pcb) acts.push(h("button", { class: "ai-act", onclick: async () => {
+      const parts = [...DESKTOP, p.name, ...pcb.p.split("/")];
+      const { nodeAt } = await import("../vfs.js");
+      const node = nodeAt(os.fs, parts);
+      if (node) (await import("./pcb3d.js")).openPcb3d(os, node);
+    } }, h("span", { html: icon("cube", 13) }), "See the board in 3D"));
+    const short = p.title.replace(/\s*[—(].*$/, "");
+    const follow = (FOLLOW[p.section] || FOLLOW.security).map((f) => f.replace("{t}", short)).sort(() => Math.random() - 0.5).slice(0, 2);
+    el.append(h("div", { class: "ai-actions" }, ...acts),
+      h("div", { class: "ai-suggest" }, ...follow.map((f) => h("button", { class: "ai-sg", onclick: () => ask(f) }, f))));
   }
 
   function ask(q) { ta.value = q; send(); }
@@ -139,9 +169,13 @@ export function launchAssistant(os, { question } = {}) {
     if (!q || busy) return;
     ta.value = ""; ta.style.height = "auto";
     bubble("user", esc(q));
-    const chunks = os.kb.search(q, 4);
+    // Short follow-ups ("tell me more", "how does it work?") carry the previous topic along
+    const followUp = lastQ && q.split(/\s+/).length <= 8 && /^(and|also|so|more|tell me more|what about|why|how)\b|\b(it|its|that|this|they|them|there)\b/i.test(q);
+    const chunks = os.kb.search((followUp ? lastQ + " " : "") + q.replace(/^Surprise me: /, ""), 4);
+    lastFollow = followUp;
+    lastQ = q;
     if (!engine) {
-      if (!navigator.gpu) return searchAnswer(q, chunks, "Your browser doesn't support WebGPU, so I can't run the model here. This is what the site says:");
+      if (!navigator.gpu) return searchAnswer(q, chunks, "WebGPU is off in this browser (see the steps above), so here's what the site says:");
       return offerLoad(q, chunks);
     }
     await llmAnswer(q, chunks);
@@ -209,17 +243,19 @@ export function launchAssistant(os, { question } = {}) {
     sendBtn.onclick = (e) => { e.preventDefault(); engine.interruptGenerate(); };
     const el = bubble("bot", '<span class="ai-typing"><i></i><i></i><i></i></span>');
     const b = el.querySelector(".ai-bubble");
-    const facts = [os.kb.core, ...chunks.map((c) => `[${c.title}] ${c.text}`)].map((f) => "- " + f).join("\n");
+    const facts = [...chunks.map((c) => `[${c.title}] ${c.text}`), os.kb.core].map((f) => "- " + f).join("\n");
     const system =
-      `You are the assistant on ${os.profile.name}'s personal website. Visitors ask about him and his work.\n` +
+      `You are the friendly guide on ${os.profile.name}'s personal website, which looks like a Linux desktop. Visitors ask about him and his projects.\n` +
       `Rules:\n- Use ONLY the FACTS below. If they don't contain the answer, say you don't know and suggest contacting him by email or LinkedIn.\n` +
       `- Never invent projects, employers, dates, numbers, places or links. Never guess private or unreleased information.\n` +
-      `- Speak about ${os.profile.name.split(" ")[0]} in the third person. Be concise: at most 5 sentences or a short list.\n\nFACTS:\n${facts}`;
-    const messages = [{ role: "system", content: system }, ...history.slice(-4), { role: "user", content: q }];
+      `- Speak about ${os.profile.name.split(" ")[0]} in the third person. Be lively but precise: pick the most interesting concrete details (chips, tools, tricks, results).\n` +
+      `- Answer exactly what was asked. For "how" questions, describe the method the FACTS give (steps, tools, chips), not just the result.\n` +
+      `- Keep it short: 2 to 5 sentences, or a short list. When an answer is about a project, mention its folder name so the visitor can open it.\n\nFACTS:\n${facts}`;
+    const messages = [{ role: "system", content: system }, { role: "user", content: q }]; // no chat history: a 0.6B model copies it; follow-ups reuse the last topic in retrieval
     let text = "";
     try {
       const stream = await engine.chat.completions.create({
-        messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: 450, extra_body: { enable_thinking: false },
+        messages, stream: true, temperature: 0.2, top_p: 0.9, max_tokens: 450, extra_body: { enable_thinking: false },
       });
       for await (const part of stream) {
         text += part.choices[0]?.delta?.content || "";

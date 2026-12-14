@@ -2,7 +2,7 @@
 
 My site, as a Cinnamon-style Linux desktop that runs in the browser.
 
-- `/` is the desktop (`index.html`, `os/`). It opens the classic page in a browser window, shows the projects as folders with their real repository files, and has a terminal, a 3D viewer for STL/STEP, a KiCad viewer (KiCanvas) with a 3D board view generated from the `.kicad_pcb`, a real Linux 6.8 kernel (v86, started with `boot` in the terminal) and an AI assistant (Qwen3-0.6B via WebLLM, running on the visitor's GPU).
+- `/` is the desktop (`index.html`, `os/`). It opens the classic page in a browser window, shows the projects as folders with their real repository files, and has a terminal, a 3D viewer for STL/STEP, a KiCad viewer (KiCanvas) with a 3D board view generated from the `.kicad_pcb`, a real Linux 6.8 kernel (v86, started with `boot` in the terminal) and an AI assistant (Qwen3-0.6B via WebLLM, running on the visitor's GPU, fed with the public READMEs and write-ups). The background is an animated Earth and Moon (three.js, NASA imagery); System Settings switches the theme (Mint-Y Sand, Basalt, Aqua), the background (Earth, honeycomb, plain) and a GitHub-contributions desklet. `webgpu` in the terminal explains how to turn WebGPU on in the current browser.
 - `/classic/` is the plain portfolio page (`classic/index.html`, Jekyll layout in `_layouts/`).
 
 ## Updating the projects

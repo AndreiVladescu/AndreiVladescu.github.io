@@ -3,6 +3,7 @@
 import { h, esc, fmtSize } from "../util.js";
 import { HOME, CONFIDENTIAL, resolve, pathStr, kind, nodeAt } from "../vfs.js";
 import { fetchText } from "./viewers.js";
+import { webgpuHelp } from "../webgpu-help.js";
 
 const T0 = performance.now();
 const HOST = "workbench";
@@ -60,7 +61,7 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
     cat: "print a file", tree: "show a folder tree", open: "open a file or folder in its app", fastfetch: "system info",
     projects: "list Andrei's projects", about: "about Andrei", contact: "how to reach Andrei",
     "git log": "latest commits of the project you're in", ask: "ask the AI assistant, e.g. ask what is LibrePLC32?",
-    boot: "boot a real Linux 6.8 kernel in your browser", clear: "clear the screen", history: "command history",
+    boot: "boot a real Linux 6.8 kernel in your browser", webgpu: "how to turn on WebGPU (for the AI) in this browser", clear: "clear the screen", history: "command history",
     whoami: "", uname: "", date: "", uptime: "", echo: "", exit: "close this terminal",
   };
   C.help = () => {
@@ -218,6 +219,13 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
   C.ask = (a) => {
     if (!a.length) return err('usage: ask <question>   e.g. ask "what did Andrei do with the Kindle?"');
     os.openApp("assistant", { question: a.join(" ").replace(/^["']|["']$/g, "") });
+  };
+  C.webgpu = async () => {
+    const g = webgpuHelp();
+    const ok = !!(await navigator.gpu?.requestAdapter().catch(() => null));
+    print(`<span class="t-k">${esc(g.title)}</span>` + (ok ? `  <span class="pc-ok">(already on: ${esc(await gpuName())})</span>` : ""));
+    g.steps.forEach((st, i) => print(`  ${i + 1}. ${st.replace(/<(?!\/?(b|code)>)[^>]*>/g, "")}`));
+    text(g.note, "t-dim");
   };
   C.boot = C.qemu = C.v86 = C.linux = () => { text("Starting a real Linux kernel in a new window…", "t-dim"); os.openApp("linux"); };
   C.neofetch = C.fastfetch = async () => {

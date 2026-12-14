@@ -87,6 +87,7 @@ const P = {
   max: '<rect x="6" y="6" width="12" height="12"/>',
   min: '<path d="M6 12.5h12"/>',
   desktop: '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/>',
   logout: '<path d="M14 4.5H6.5v15H14M10 12h10M16.5 8.5 20 12l-3.5 3.5"/>',
   float: '<rect x="3.5" y="8" width="12" height="12" rx="2"/><path d="M8.5 8V5.5a1.5 1.5 0 0 1 1.5-1.5h8.5A1.5 1.5 0 0 1 20 5.5V14a1.5 1.5 0 0 1-1.5 1.5H15.5"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
@@ -247,14 +248,38 @@ export const LOGO_0X = (size = 20) =>
   `<ellipse cx="33" cy="51" rx="14" ry="21" fill="none" stroke="#e0352f" stroke-width="9"/><path d="m27 63 12-24" stroke="#e0352f" stroke-width="6" stroke-linecap="round"/>` +
   `<path d="m59 39 23 28M82 39 59 67" stroke="#e0352f" stroke-width="9" stroke-linecap="round"/></svg>`;
 
-export function folderArt(size = 48, { locked = false } = {}) {
+let artId = 0;
+export function folderArt(size = 48, { locked = false, thumb = null } = {}) {
+  const id = "fa" + ++artId;
+  // With a thumbnail, a photo sticks out of the folder like a print; the SVG viewBox
+  // and a clip path keep it inside the icon whatever the photo's aspect ratio.
+  const paper = thumb
+    ? `<clipPath id="${id}"><rect x="9" y="4.5" width="30" height="20" rx="1"/></clipPath>` +
+      `<g transform="rotate(-5 24 15)"><rect x="8" y="3.5" width="32" height="22" rx="1.5" fill="#f5f5f5"/>` +
+      `<rect x="9" y="4.5" width="30" height="20" fill="#9a9a9a"/>` +
+      `<image href="${esc(thumb)}" x="9" y="4.5" width="30" height="20" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/></g>`
+    : `<rect x="7" y="13" width="34" height="9" rx="1" fill="#f3f1ec"/>`;
+  const front = thumb ? 21 : 17.5;
   return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` +
     `<path d="M4 9.5A1.5 1.5 0 0 1 5.5 8h12.3l3.4 3.5h21.3a1.5 1.5 0 0 1 1.5 1.5v26.5a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#d9a243"/>` +
-    `<rect x="7" y="13" width="34" height="9" rx="1" fill="#f3f1ec"/>` +
-    `<path d="M4 17.5h40v22a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#f6c25e"/>` +
-    `<path d="M4 17.5h40v2.2H4z" fill="#f9d488"/>` +
+    paper +
+    `<path d="M4 ${front}h40v${41 - front - 1.5}a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#f6c25e"/>` +
+    `<path d="M4 ${front}h40v2.2H4z" fill="#f9d488"/>` +
     (locked ? `<circle cx="36" cy="34" r="8" fill="#3a3a3a"/><rect x="32.2" y="33" width="7.6" height="5.6" rx="1" fill="#e8e8e8"/><path d="M33.8 33v-1.6a2.2 2.2 0 0 1 4.4 0V33" fill="none" stroke="#e8e8e8" stroke-width="1.4"/>` : "") +
     `</svg>`;
+}
+
+/** A desktop PC: monitor with a small Earth on the screen, on a stand. */
+export function computerArt(size = 48) {
+  const id = "pc" + ++artId;
+  return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` +
+    `<defs><radialGradient id="${id}s" cx=".3" cy=".25" r="1"><stop offset="0" stop-color="#2f5d8a"/><stop offset="1" stop-color="#0b1424"/></radialGradient>` +
+    `<radialGradient id="${id}e" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#7fb4e8"/><stop offset=".6" stop-color="#2d6aa8"/><stop offset="1" stop-color="#123a66"/></radialGradient></defs>` +
+    `<rect x="3" y="6" width="42" height="29" rx="2.5" fill="#3b3b3b"/><rect x="3" y="6" width="42" height="29" rx="2.5" fill="none" stroke="#5a5a5a" stroke-width=".8"/>` +
+    `<rect x="5.5" y="8.5" width="37" height="24" rx="1" fill="url(#${id}s)"/>` +
+    `<circle cx="30" cy="22" r="7" fill="url(#${id}e)"/><circle cx="19.5" cy="15.5" r="1.8" fill="#c9c9c9"/>` +
+    `<circle cx="12" cy="12" r=".5" fill="#fff"/><circle cx="38" cy="12" r=".4" fill="#fff"/><circle cx="10" cy="27" r=".4" fill="#fff"/>` +
+    `<path d="M20 35h8l1.2 5h-10.4z" fill="#8c8c8c"/><rect x="13" y="40" width="22" height="3" rx="1.5" fill="#b0b0b0"/></svg>`;
 }
 
 const DOC = {

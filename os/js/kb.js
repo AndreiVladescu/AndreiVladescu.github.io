@@ -10,6 +10,24 @@ const STOP = new Set(("a an and are as at be but by can did do does for from has
 const tok = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9+#.\s-]/g, " ").split(/[\s.-]+/)
   .filter((w) => w.length > 1 && !STOP.has(w));
 
+/** Split long text into ~700-character passages on paragraph/sentence boundaries. */
+function passages(text, size = 700, max = 14) {
+  const out = [];
+  let cur = "";
+  for (const para of String(text || "").split(/\n\s*\n/)) {
+    const p = para.replace(/^\s*#{1,6}\s+(.*)$/gm, "$1:").replace(/^\s*>\s?(\[!\w+\]\s*)?/gm, "").replace(/^\s*[-*+]\s+/gm, "• ")
+      .replace(/[*_`]{1,3}([^*_`\n]+)[*_`]{1,3}/g, "$1").replace(/\s+/g, " ").trim();
+    if (!p || /^[#|>\-*\s]*$/.test(p)) continue;
+    for (const sent of p.match(/[^.!?]+[.!?]*\s*/g) || [p]) {
+      if (cur && (cur + sent).length > size) { out.push(cur.trim()); cur = ""; }
+      cur += sent;
+    }
+    if (cur.length > size * 0.6) { out.push(cur.trim()); cur = ""; } else cur += " ";
+  }
+  if (cur.trim().length > 40) out.push(cur.trim());
+  return out.slice(0, max);
+}
+
 export function buildKB(data, profile) {
   const chunks = [];
   const add = (title, text, ref) => chunks.push({ title, text, ref });
@@ -29,6 +47,17 @@ export function buildKB(data, profile) {
   add("GitHub statistics",
     `Andrei has ${s.public_repos_own} public repositories of his own on GitHub (plus ${s.public_forks} forks) and has been on GitHub since ${s.github_since}. ` +
     `Most used languages: ${s.top_languages.map(([l, n]) => `${l} (${n} repos)`).join(", ")}.`, { kind: "stats" });
+  if (s.contributions) add("GitHub activity",
+    `Andrei made ${s.contributions.count} contributions on GitHub in ${s.contributions.year} (commits, pull requests and issues, public and private).`, { kind: "stats" });
+  {
+    // A short tour, built only from the public project cards
+    const pick = (re) => data.projects.find((p) => re.test(p.name));
+    const tour = [pick(/Running-Doom/), pick(/Kindle8/), pick(/LibrePLC32/), pick(/Deco-X55/)].filter(Boolean);
+    if (tour.length) add("Where to start",
+      "Good places to start on this site: " + tour.map((p) => `${p.title} (folder ${p.name}): ${p.desc}`).join("; ") +
+      ". KiCad boards such as LibrePLC32 can be viewed in 3D (open the .kicad_pcb file and press Alt+3), and typing boot in the Terminal starts a real Linux kernel in the browser.",
+      { kind: "tour" });
+  }
   add("Featured projects on this website",
     `This website features ${data.projects.length} projects: ${bySec}. It also lists ${s.publications} publications.`, { kind: "stats" });
 
@@ -38,11 +67,10 @@ export function buildKB(data, profile) {
       (p.language ? ` Main language: ${p.language}.` : "") + (p.topics?.length ? ` Topics: ${p.topics.join(", ")}.` : "") +
       (p.repo ? ` Repository: https://github.com/${p.repo}.` : "") + (p.site ? ` Write-up: ${p.site}.` : "") +
       (p.pushed ? ` Last updated ${p.pushed}.` : "");
-    add(p.title, head, { kind: "project", name: p.name });
-    const r = (p.readme || "").replace(/\s+/g, " ").trim();
-    for (let i = 0; i < r.length && i < 1600; i += 700) {
-      add(`${p.title} (README)`, r.slice(i, i + 760), { kind: "project", name: p.name });
-    }
+    const sub = (p.writeup || "").split("\n")[0].split(" | ")[1];
+    add(p.title, head + (sub ? ` In short: ${sub.trim()}` : ""), { kind: "project", name: p.name });
+    passages(p.readme).forEach((t) => add(`${p.title} (README)`, t, { kind: "project", name: p.name }));
+    passages(p.writeup).forEach((t) => add(`${p.title} (write-up)`, t, { kind: "project", name: p.name }));
   }
   for (const pub of data.publications) {
     add(`Publication: ${pub.title}`, `Publication (${pub.year}): "${pub.title}", presented at ${pub.venue}. Links: ` +
@@ -78,6 +106,7 @@ export function buildKB(data, profile) {
       if (/electronic|hardware|pcb|circuit/i.test(q) && chunks[i].title === "Electronics and hardware projects") sc += 6;
       if (/how many|count|number of|statistic|languages?|repos/i.test(q) && chunks[i].ref?.kind === "stats") sc += 3;
       if (/contact|email|reach|linkedin|hire|mail/i.test(q) && chunks[i].title === "Contact") sc += 5;
+      if (/\b(start|first|best|favou?rite|recommend|coolest|interesting|highlight|surprise)\b/i.test(q) && chunks[i].ref?.kind === "tour") sc += 8;
       if (/confidential|non.?released|secret|private|unreleased|locked/i.test(q) && chunks[i].title === "The confidential folder") sc += 6;
       return { i, sc };
     });

@@ -3,7 +3,7 @@
 // in a real tab, since most sites refuse to be framed.
 import { h, icon, openExternal, sameOrigin } from "../util.js";
 
-export function launchBrowser(os, { url = "classic/" } = {}) {
+export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
   const iframe = h("iframe", { class: "br-frame", title: "Web page", referrerpolicy: "strict-origin-when-cross-origin" });
   const addr = h("input", { class: "br-addr", spellcheck: "false", "aria-label": "Address", autocomplete: "off" });
   const lock = h("span", { class: "br-lock", title: "Served over HTTPS", html: icon("lock", 12) });
@@ -18,7 +18,7 @@ export function launchBrowser(os, { url = "classic/" } = {}) {
   const progress = h("div", { class: "br-progress" });
   const body = h("div", { class: "browser" }, bar, progress, iframe);
 
-  const win = os.wm.open({ title: "Web — Andrei Vladescu", icon: "globe", app: "browser", body });
+  const win = os.wm.open({ title: "Web — Andrei Vladescu", icon: "globe", app: "browser", body, pos, size });
 
   function current() {
     try { return iframe.contentWindow.location.href; } catch { return iframe.src; }
