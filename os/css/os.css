@@ -338,6 +338,10 @@ body.wm-dragging iframe, body.wm-dragging canvas, body.wm-dragging kicanvas-embe
 @keyframes blink { 50% { opacity: .35; } }
 .lx-net { margin-left: auto; padding: 1px 9px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, .14); color: #c9c9c9; background: rgba(255, 255, 255, .05); font-size: 11.5px; cursor: pointer; }
 .lx-net:hover { background: rgba(255, 255, 255, .12); }
+.lx-ser { margin-left: 0; }
+.lx-mem { margin-left: 0; padding: 1px 4px; }
+.lx-mem option { background: #2b2b2b; color: #ddd; }
+.lx-net.on { border-color: var(--accent); color: var(--fg); }
 .vmn { padding: 14px 20px 16px; overflow: auto; flex: 1; font-size: 13.5px; }
 .vmn h2 { margin: 0 0 8px; font-size: 17px; }
 .vmn p, .vmn li { color: var(--dim); line-height: 1.5; }
@@ -348,8 +352,9 @@ body.wm-dragging iframe, body.wm-dragging canvas, body.wm-dragging kicanvas-embe
 .vmn-url { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(0, 0, 0, .3); color: var(--fg); font: 12.5px var(--mono); }
 .vmn-msg { min-height: 1.2em; margin: 2px 0; color: var(--accent) !important; }
 .vmn-note { font-size: 12px; color: var(--dim2) !important; }
-.lx-term { flex: 1; min-height: 0; padding: 4px 2px 2px 6px; }
-.lx-term .xterm { height: 100%; }
+/* the padding sits on .xterm: the fit addon subtracts that, but not the container's */
+.lx-term { flex: 1; min-height: 0; overflow: hidden; }
+.lx-term .xterm { height: 100%; box-sizing: border-box; padding: 4px 2px 4px 6px; }
 .lx-term .xterm-viewport { background: transparent !important; }
 
 /* ── assistant ────────────────────────────────────────────────────────── */

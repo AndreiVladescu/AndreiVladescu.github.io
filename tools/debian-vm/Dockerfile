@@ -25,12 +25,13 @@ RUN apt-get update && apt-get install -y linux-image-686 initramfs-tools busybox
 # Basic tools
 RUN apt-get install -y bash-completion less nano vim-tiny procps psmisc iproute2 iputils-ping \
       netcat-openbsd curl wget ca-certificates xxd bsdextrautils file binutils python3 \
-      util-linux tree htop dnsutils whois openssl jq unzip xz-utils patch diffutils nmap
+      util-linux tree htop dnsutils whois openssl jq unzip xz-utils patch diffutils nmap openssh-client \
+      traceroute mtr-tiny iperf3 iputils-arping telnet tcpdump strace socat lsof tmux minicom picocom
 
 # Pentest tools: downloaded into a local repository, not installed
 RUN mkdir -p /var/local/apt-repo && cd /var/local/apt-repo && \
     apt-get install -y --download-only -o Dir::Cache::archives=/var/local/apt-repo \
-      ncat tcpdump socat strace ltrace gdb binwalk \
+      ncat ltrace gdb binwalk \
       netcat-traditional git sl cowsay figlet && \
     rm -rf /var/local/apt-repo/partial /var/local/apt-repo/lock && \
     apt-get install -y apt-utils && apt-ftparchive packages . > Packages && \

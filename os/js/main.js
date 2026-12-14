@@ -332,10 +332,12 @@ async function main() {
   document.body.classList.add("up");
   const W = os.wm.W, H = os.wm.H, left = iconReserve();
   const roomRight = W >= 1400 && (os.appearance.desklets.on("contrib") || os.appearance.desklets.on("activity")) ? 420 : 0;
-  launchBrowser(os, W >= 760 ? { url: "classic/", pos: { x: left + 14, y: 14 }, size: { w: Math.min(1240, W - left - 28 - roomRight), h: H - 28 } } : { url: "classic/" });
+  // the classic page fills the screen (un-maximising gives it a normal size); the terminal sits on top, bottom right
+  const browserWin = launchBrowser(os, W >= 760 ? { url: "classic/", pos: { x: left + 14, y: 14 }, size: { w: Math.min(1240, W - left - 28 - roomRight), h: H - 28 } } : { url: "classic/" });
+  if (W >= 760) os.wm.toggleMax(browserWin);
   if (W >= 1500) {
     const tw = 700, th = 440;
-    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - (roomRight ? roomRight + 16 : 230), y: H - th - 24 } }); // clear of the desklets and the corner icons
+    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - 32, y: H - th - 18 } });
   }
   // a link from webvm-relay: remember the relay and boot the VM with a network
   const relayHash = location.hash.match(/^#vm-relay=(.+)$/);

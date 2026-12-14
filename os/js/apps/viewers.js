@@ -71,9 +71,9 @@ export function openText(os, node, parts) {
       content.innerHTML = markdown(src, resolve);
     } else {
       content.className = "vw-code";
-      const lines = src.split("\n");
+      const lines = src.replace(/\n$/, "").split(/\r?\n/);
       if (lines.length > 20000) lines.length = 20000;
-      content.innerHTML = `<pre>${lines.map((l) => `<span class="ln">${esc(l) || " "}</span>`).join("\n")}</pre>`;
+      content.innerHTML = `<pre>${lines.map((l) => `<span class="ln">${esc(l) || " "}</span>`).join("")}</pre>`; // block lines: no "\n" between them
     }
   }
 

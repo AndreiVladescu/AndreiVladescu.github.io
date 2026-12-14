@@ -1,0 +1,8 @@
+# /dev/ttyS1 is the USB serial adapter linked from the browser (Serial... in the VM window)
+pu port             /dev/ttyS1
+pu baudrate         115200
+pu bits             8
+pu parity           N
+pu stopbits         1
+pu rtscts           No
+pu xonxoff          No

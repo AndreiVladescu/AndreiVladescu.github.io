@@ -16,13 +16,15 @@ const SRC = "https://github.com/AndreiVladescu/AndreiVladescu.github.io/tree/mai
 export const setRelay = (url) => (url ? localStorage.setItem(RELAY_KEY, url) : localStorage.removeItem(RELAY_KEY));
 const DEFAULT_RELAY = "ws://127.0.0.1:8086/webvm";
 // (relays before v2 used a random token as the path)
+const MEM_KEY = "vm.mem", MEM_SIZES = [256, 512, 1024, 2048];
+const memMB = () => { const m = +localStorage.getItem(MEM_KEY); return MEM_SIZES.includes(m) ? m : 512; };
 const getRelay = () => (localStorage.getItem(RELAY_KEY) || "").replace(/\/[0-9a-f]{24}$/, "/webvm");
 
 /** Is a relay listening at this URL? (a quick WebSocket open/close) */
 function probe(url, ms = 2500) {
   return new Promise((res) => {
     let ws;
-    try { ws = new WebSocket(url); } catch { return res(false); }
+    try { ws = new WebSocket(url + (url.includes("?") ? "&" : "?") + "probe"); } catch { return res(false); }
     const done = (ok) => { clearTimeout(t); ws.onopen = ws.onerror = null; try { ws.close(); } catch {} res(ok); };
     const t = setTimeout(() => done(false), ms);
     ws.onopen = () => done(true);
@@ -65,18 +67,98 @@ function networkDialog(os, restart) {
   return dlg;
 }
 
+/**
+ * Links the VM's second serial port (/dev/ttyS1) to a USB serial adapter (CH340, CP210x,
+ * FTDI, CDC) through Web Serial (Chrome, Edge). Bytes go both ways; when Linux changes
+ * the port's speed (minicom -b 9600, stty), the adapter is reopened at that speed.
+ */
+function serialBridge(os, getEmulator, btn) {
+  let port = null, reader = null, writer = null, baud = 0, out = [], flushT = 0, poll = 0, busy = false;
+  const label = () => { btn.textContent = port ? `ttyS1 ⇄ USB ${baud} ✕` : "Serial…"; btn.classList.toggle("on", !!port); };
+  const guestBaud = () => {
+    const d = getEmulator()?.v86?.cpu?.devices?.uart1?.baud_rate;
+    return d > 0 ? Math.round(115200 / d) : 0;
+  };
+  async function open(b) {
+    await port.open({ baudRate: b, bufferSize: 65536 });
+    baud = b;
+    writer = port.writable.getWriter();
+    label();
+    (async () => {
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value?.length) getEmulator()?.serial_send_bytes(1, value);
+        }
+      } catch {} finally { try { reader.releaseLock(); } catch {} reader = null; }
+    })();
+  }
+  async function shut() {
+    try { await reader?.cancel(); } catch {}
+    try { writer?.releaseLock(); } catch {}
+    writer = null;
+    try { await port?.close(); } catch {}
+  }
+  async function connect() {
+    if (!("serial" in navigator)) {
+      os.notify("Serial needs Chrome or Edge", "This browser has no Web Serial, so the VM can't reach a USB serial adapter.", "info", 7000);
+      return;
+    }
+    try { port = await navigator.serial.requestPort(); } catch { port = null; return; } // cancelled
+    try { await open(guestBaud() || 115200); } catch (e) {
+      os.notify("Couldn't open the port", e.message + " (is another program using it?)", "info", 7000);
+      port = null; label(); return;
+    }
+    os.notify("USB serial linked", `/dev/ttyS1 in the VM is now this adapter. Try:  minicom  or  picocom -b ${baud} /dev/ttyS1`, "terminal", 7000);
+    poll = setInterval(async () => { // follow speed changes made inside Linux
+      const g = guestBaud();
+      if (!port || busy || !g || g === baud) return;
+      busy = true;
+      try { await shut(); await open(g); } catch { await disconnect(); }
+      busy = false;
+    }, 500);
+  }
+  async function disconnect() {
+    clearInterval(poll);
+    const p = port;
+    port = null;
+    if (p) { port = p; await shut(); port = null; }
+    label();
+  }
+  function fromGuest(b) {
+    if (!writer || busy) return;
+    out.push(b);
+    if (!flushT) flushT = setTimeout(() => {
+      const chunk = Uint8Array.from(out);
+      out = []; flushT = 0;
+      writer?.write(chunk).catch(() => {});
+    }, 3);
+  }
+  navigator.serial?.addEventListener("disconnect", (e) => { if (e.target === port) { disconnect(); os.notify("USB serial unplugged", "/dev/ttyS1 is no longer linked.", "info"); } });
+  btn.onclick = () => (port ? disconnect() : connect());
+  label();
+  return { fromGuest, disconnect };
+}
+
 export async function launchLinux(os) {
   if (running) { os.wm.focus(running); return running; }
   loadCss(V + "xterm/xterm.css");
   const box = h("div", { class: "lx-term" });
   const restart = () => { if (running) os.wm.close(running); setTimeout(() => launchLinux(os), 300); };
   const bar = h("div", { class: "lx-bar" }, h("span", { class: "lx-dot" }), h("span", { class: "lx-status" }, "starting…"),
-    h("button", { class: "lx-net", title: "Give the VM a network through this computer", onclick: () => networkDialog(os, restart) }, "Network…"));
+    h("button", { class: "lx-net", title: "Give the VM a network through this computer", onclick: () => networkDialog(os, restart) }, "Network…"),
+    h("select", { class: "lx-net lx-mem", title: "Memory for the VM (restarts it). v86 emulates one CPU core.", "aria-label": "VM memory",
+      onchange: (e) => { localStorage.setItem(MEM_KEY, e.target.value); restart(); } },
+      ...MEM_SIZES.map((m) => h("option", { value: m, selected: m === memMB() || null }, m >= 1024 ? `${m / 1024} GB RAM` : `${m} MB RAM`))),
+    h("button", { class: "lx-net lx-ser", title: "Link /dev/ttyS1 in the VM to a USB serial adapter (Web Serial: Chrome, Edge)" }, "Serial…"));
   const body = h("div", { class: "linux" }, bar, box);
   let emulator = null, term = null, fit = null, booted = false;
+  const serial = serialBridge(os, () => emulator, bar.querySelector(".lx-ser"));
   const win = os.wm.open({
     title: "root@workbench: ~ (Debian 12 on v86)", icon: "linux", app: "linux", body,
-    onClose: () => { running = null; try { emulator?.destroy(); } catch {} term?.dispose(); },
+    onClose: () => { running = null; serial.disconnect(); try { emulator?.destroy(); } catch {} term?.dispose(); },
     onResize: () => { try { fit?.fit(); } catch {} },
   });
   running = win;
@@ -114,14 +196,16 @@ export async function launchLinux(os) {
       bzimage_initrd_from_filesystem: true,
       cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 loglevel=6 tsc=reliable mitigations=off random.trust_cpu=on" + (relay ? " webvm.net=relay" : ""),
       filesystem: { basefs: { url: VM + "debian-fs.json" }, baseurl: VM + "flat/" },
-      memory_size: 512 * 1024 * 1024,
+      memory_size: memMB() * 1024 * 1024,
       net_device: relay ? { type: "ne2k", relay_url: relay } : undefined,
       vga_memory_size: 2 * 1024 * 1024,
       autostart: true,
       disable_keyboard: true,
       disable_mouse: true,
       disable_speaker: true,
+      uart1: true, // /dev/ttyS1: the USB serial adapter, when linked
     });
+    emulator.add_listener("serial1-output-byte", serial.fromGuest);
 
     emulator.add_listener("download-progress", (e) => {
       if (!booted) status(`loading ${e.file_name?.includes("fs.json") ? "file list" : "files"}…`, "boot");
@@ -169,7 +253,7 @@ export async function launchLinux(os) {
           term.write(chunk);
           if (!booted && /% \S*$/.test(chunk.replace(/\x1b\[[0-9;]*m/g, ""))) {
             booted = true;
-            status(`running · Debian 12 · i686 · 512 MB RAM · ${netLabel}`, "on");
+            status(`running · Debian 12 · i686, 1 core · ${netLabel}`, "on");
             const { cols, rows } = term;
             // fit the guest's terminal to the window, then erase the echoed command line
             emulator.serial0_send(`stty cols ${cols} rows ${rows}; printf '\\033[1A\\033[2K'\n`);

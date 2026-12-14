@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -56,7 +57,8 @@ func main() {
 	if verbose {
 		logrus.SetLevel(logrus.TraceLevel)
 	} else {
-		logrus.SetLevel(logrus.WarnLevel)
+		// the network stack reports a closed WebSocket as an error; it's just a VM going away
+		logrus.SetLevel(logrus.FatalLevel)
 	}
 
 	host, _, err := net.SplitHostPort(*listen)
@@ -76,11 +78,19 @@ func main() {
 			log.Printf("refused a connection: %v", err)
 			return
 		}
+		if r.URL.Query().Has("probe") { // the page checking that a relay is here, before booting
+			c.Close(websocket.StatusNormalClosure, "")
+			return
+		}
 		n := sessions.Add(1)
 		defer sessions.Add(-1)
 		log.Printf("VM connected (from %s); %d active", r.Header.Get("Origin"), n)
 		err = serve(r.Context(), c)
-		log.Printf("VM disconnected: %v", err)
+		if err == nil || errors.Is(err, io.EOF) || websocket.CloseStatus(err) != -1 || errors.Is(err, context.Canceled) {
+			log.Printf("VM disconnected (window closed or reloaded)")
+		} else {
+			log.Printf("VM disconnected: %v", err)
+		}
 	})
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {

@@ -1,9 +1,11 @@
 
   Debian 12 (bookworm), i686, running in your browser on v86.  No internet.
 
-  Preinstalled: nmap xxd hexdump file strings objdump readelf python3 curl jq nano vim htop
+  Network:  nmap ssh curl ping traceroute mtr iperf3 tcpdump arping telnet dig whois
+  Serial:   minicom picocom   (Serial... in the window links /dev/ttyS1 to a USB adapter)
+  Debug:    strace socat lsof tmux xxd file strings objdump readelf python3 jq vim htop
   More with apt (local repository):   apt list   then e.g.   apt install gdb
-     ncat netcat tcpdump socat strace ltrace gdb binwalk git sl cowsay figlet
+     ncat netcat ltrace gdb binwalk git sl cowsay figlet
   Practice lab (target.lab):   nmap target.lab   then   nmap -sV -p21-23,1337 target.lab
   Desktop files: ~/desktop       Close the window to power off.
 

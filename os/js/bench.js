@@ -454,6 +454,107 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     glow.visible = haze.visible = on;
   };
 
+  // ── the cat: a ginger tabby asleep on the desk, back to the viewer ────────
+  // It breathes; clicking it makes the tail swish and an ear flick.
+  const cat = (() => {
+    const g = new THREE.Group();
+    const fur = canvasTex(256, 256, (c, w, h) => {
+      c.fillStyle = "#e48a3e"; c.fillRect(0, 0, w, h);
+      c.fillStyle = "#c2672a";
+      for (let i = 0; i < 9; i++) { // tabby stripes across the back (the sphere's poles are at head and tail)
+        const y = 22 + i * 25 + (i % 2) * 4;
+        c.beginPath(); c.moveTo(0, y);
+        for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x / 19 + i) * 4);
+        for (let x = w; x >= 0; x -= 16) c.lineTo(x, y + 9 - (i % 3) * 2 + Math.sin(x / 23 + i) * 3);
+        c.fill();
+      }
+    });
+    const furMat = thin(toon(0xffffff, { map: fur }), 0.0024);
+    const plain = thin(toon(0xe48a3e), 0.0024);
+    const dark = thin(toon(0xc2672a), 0.0022);
+    const ball = (sx, sy, sz, mat, x, y, z, seg = 32) => {
+      const m = mesh(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), mat);
+      m.scale.set(sx, sy, sz); m.position.set(x, y, z);
+      return m;
+    };
+    // body: poles along the spine so the stripes run across it
+    const bodyGeo = new THREE.SphereGeometry(1, 40, 28);
+    bodyGeo.rotateZ(Math.PI / 2);
+    const body = mesh(bodyGeo, furMat);
+    body.scale.set(9.5, 5.9, 6.8); body.position.set(0, 5.1, 0);
+    g.add(body);
+    g.add(ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, 3.2), ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, -3.2)); // haunches
+    const head = new THREE.Group();
+    head.position.set(8.4, 6.0, 0.5);
+    head.rotation.set(0.08, 0.12, -0.18); // resting, tipped forward
+    head.add(ball(3.9, 3.4, 4.1, plain, 0, 0, 0));
+    head.add(ball(0.9, 0.25, 2.6, dark, -0.4, 3.2, 0, 16)); // the "M" on the forehead, seen from behind as a stripe
+    const ears = [];
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Group();
+      ear.position.set(0.2, 2.6, side * 2.0);
+      ear.rotation.set(side * 0.32, 0, -0.1);
+      const outer = mesh(new THREE.ConeGeometry(1.35, 2.7, 4), plain);
+      outer.position.y = 1.2; outer.rotation.y = Math.PI / 4; outer.scale.set(0.75, 1, 1.15);
+      ear.add(outer);
+      head.add(ear);
+      ears.push(ear);
+    }
+    g.add(head);
+    g.add(ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, -1.7, 20), ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, 1.9, 20)); // front paws
+    // the tail: a chain of segments curling round the near side, its tip by the paws
+    const N = 11, segLen = 1.55, tail = [];
+    let parent = new THREE.Group();
+    parent.position.set(-8.9, 1.05, -0.8);
+    parent.rotation.y = Math.PI - 0.62;
+    g.add(parent);
+    for (let i = 0; i < N; i++) {
+      const r = 1.0 - (i / N) * 0.42;
+      const seg = mesh(new THREE.CapsuleGeometry(r, segLen, 6, 14), i % 3 === 1 ? dark : plain);
+      seg.rotation.z = Math.PI / 2; seg.position.x = segLen / 2;
+      const joint = new THREE.Group();
+      joint.add(seg);
+      joint.userData.base = i === 0 ? 0 : -0.26;
+      joint.rotation.y = joint.userData.base;
+      parent.add(joint);
+      tail.push(joint);
+      const next = new THREE.Group();
+      next.position.x = segLen;
+      joint.add(next);
+      parent = next;
+    }
+    // on the desk, front right of the bench, facing away from the camera
+    g.position.set(23, 0, 23);
+    g.rotation.y = 1.22;
+    g.scale.setScalar(0.6);
+    scene.add(g);
+    let swish = -1, flick = 0;
+    return {
+      group: g,
+      get swishing() { return swish >= 0; },
+      poke(now) { swish = now; flick = Math.random() < 0.5 ? 0 : 1; },
+      /** Advance the animation; returns whether anything moved. */
+      tick(now, still) {
+        let moved = false;
+        if (!still) { body.scale.y = 5.9 * (1 + 0.025 * Math.sin((now / 1000) * (2 * Math.PI / 3.6))); moved = true; }
+        if (swish >= 0) {
+          const t = (now - swish) / 1000, dur = 2.4;
+          const a = t < dur ? Math.sin(Math.min(1, t * 3) * Math.PI / 2) * (1 - t / dur) : 0;
+          tail.forEach((j, i) => {
+            const k = (i + 1) / N;
+            j.rotation.y = j.userData.base + a * 0.42 * k * Math.sin(t * 9 - i * 0.55);
+            j.rotation.z = a * 0.22 * k * k; // the tip lifts a little
+          });
+          const e = t < 0.45 ? Math.sin((t / 0.45) * Math.PI * 3) * (1 - t / 0.45) : 0;
+          ears[flick].rotation.x = (flick ? 1 : -1) * (0.32 + e * 0.5);
+          if (t >= dur) swish = -1;
+          moved = true;
+        }
+        return moved;
+      },
+    };
+  })();
+
   // ── camera, layout, render loop ───────────────────────────────────────────
   const look = V(1, 2.5, -1.5);
   const home = { yaw: -0.38, pitch: 0.66, dist: 80 };
@@ -488,7 +589,26 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   };
   if (!still) addEventListener("pointermove", onMove, { passive: true });
 
-  let raf = 0, ledOn = null;
+  // pointing at the cat: only over the bare desktop (not windows, icons, panels)
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const overCat = (e) => {
+    if (e.target.closest?.(".win, .dicon, .panel, .desklet, .ctx, button, a, input, select, textarea")) return false;
+    const r = canvas.getBoundingClientRect();
+    if (!r.width) return false;
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(cat.group, true).length > 0;
+  };
+  let hovering = false;
+  const onHover = (e) => {
+    const h = overCat(e);
+    if (h !== hovering) { hovering = h; document.body.style.cursor = h ? "pointer" : ""; }
+  };
+  const onClick = (e) => { if (overCat(e)) cat.poke(performance.now()); };
+  addEventListener("pointermove", onHover, { passive: true });
+  addEventListener("click", onClick);
+
+  let raf = 0, ledOn = null, lastCat = 0;
   const t0 = performance.now();
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
@@ -497,6 +617,8 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     if (on !== ledOn) { ledOn = on; setLed(on); dirty = true; }
     const dy = aim.yaw - cam.yaw, dp = aim.pitch - cam.pitch;
     if (Math.abs(dy) + Math.abs(dp) > 1e-4) { cam.yaw += dy * 0.06; cam.pitch += dp * 0.06; placeCamera(); dirty = true; }
+    // the cat breathes at ~12 fps (cheap), and moves smoothly while its tail swishes
+    if (dirty || now - lastCat > 80 || cat.swishing) { if (cat.tick(now, still)) dirty = true; lastCat = now; }
     if (!dirty) return;
     dirty = false;
     outline.render(scene, camera);
@@ -508,6 +630,9 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       removeEventListener("pointermove", onMove);
+      removeEventListener("pointermove", onHover);
+      removeEventListener("click", onClick);
+      document.body.style.cursor = "";
       renderer.dispose();
     },
     at(t) { cancelAnimationFrame(raf); setLed(t % 1 < 0.5); outline.render(scene, camera); }, // for testing
