@@ -484,6 +484,18 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     body.scale.set(9.5, 5.9, 6.8); body.position.set(0, 5.1, 0);
     g.add(body);
     g.add(ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, 3.2), ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, -3.2)); // haunches
+    // white belly: it shows low along both sides, with a few tufts sticking out
+    const white = thin(toon(0xf3ede2), 0.0022);
+    g.add(ball(8.4, 2.4, 6.3, white, 0.6, 1.5, 0));
+    for (const side of [-1, 1]) {
+      for (const [x, y, tilt] of [[-2.4, 0.75, 0.95], [0.4, 0.6, 1.05], [3.0, 0.8, 0.9]]) {
+        const tuft = mesh(new THREE.ConeGeometry(0.26, 0.75, 5), white);
+        tuft.position.set(x, y, side * 5.95);
+        tuft.rotation.set(side * (Math.PI / 2 + tilt), 0, 0);
+        g.add(tuft);
+      }
+      g.add(ball(1.5, 0.75, 1.2, white, -7.0, 0.55, side * 3.7, 16)); // hind feet
+    }
     const head = new THREE.Group();
     head.position.set(8.4, 6.0, 0.5);
     head.rotation.set(0.08, 0.12, -0.18); // resting, tipped forward
@@ -503,13 +515,13 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     g.add(head);
     g.add(ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, -1.7, 20), ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, 1.9, 20)); // front paws
     // the tail: a chain of segments curling round the near side, its tip by the paws
-    const N = 11, segLen = 1.55, tail = [];
+    const N = 12, segLen = 1.45, tail = [];
     let parent = new THREE.Group();
-    parent.position.set(-8.9, 1.05, -0.8);
+    parent.position.set(-6.6, 1.5, -0.9); // starts inside the rump, so it's attached
     parent.rotation.y = Math.PI - 0.62;
     g.add(parent);
     for (let i = 0; i < N; i++) {
-      const r = 1.0 - (i / N) * 0.42;
+      const r = 0.66 - (i / N) * 0.24;
       const seg = mesh(new THREE.CapsuleGeometry(r, segLen, 6, 14), i % 3 === 1 ? dark : plain);
       seg.rotation.z = Math.PI / 2; seg.position.x = segLen / 2;
       const joint = new THREE.Group();
@@ -523,11 +535,10 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       joint.add(next);
       parent = next;
     }
-    // on the desk right of the bench, facing away from the camera; where exactly depends
-    // on what the screen shows (see placeCat)
-    g.position.set(23, 0, 23);
+    // curled up on the power and network cables right of the logic analyser, back to the viewer
+    g.position.set(47, 0.62, 8.2);
     g.rotation.y = 1.22;
-    g.scale.setScalar(0.6);
+    g.scale.setScalar(0.8);
     scene.add(g);
     let swish = -1, flick = 0;
     return {
@@ -579,43 +590,8 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     placeCamera();
     dirty = true;
   };
-  // The cat sleeps at the first of these spots that is fully on screen and not under a
-  // desklet or the panel: wide or short windows see less of the desk's front edge.
-  const catSpots = [V(23, 0, 23), V(44, 0, -1), V(33, 0, 17), V(50, 0, -9), V(-30, 0, 16)];
-  const catBox = new THREE.Box3(), corner = new THREE.Vector3();
-  const placeCat = () => {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-    const covers = [...document.querySelectorAll(".desklet, #panel")].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
-    const r0 = canvas.getBoundingClientRect();
-    let best = null, bestScore = -1;
-    for (const spot of catSpots) {
-      cat.group.position.copy(spot);
-      cat.group.updateMatrixWorld(true);
-      catBox.setFromObject(cat.group);
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (let i = 0; i < 8; i++) {
-        corner.set(i & 1 ? catBox.max.x : catBox.min.x, i & 2 ? catBox.max.y : catBox.min.y, i & 4 ? catBox.max.z : catBox.min.z).project(camera);
-        const sx = r0.left + (corner.x + 1) / 2 * w, sy = r0.top + (1 - corner.y) / 2 * h;
-        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-      }
-      const area = (x1 - x0) * (y1 - y0) || 1;
-      const ix = Math.max(0, Math.min(x1, r0.left + w - 8) - Math.max(x0, r0.left + 8)), iy = Math.max(0, Math.min(y1, r0.top + h - 8) - Math.max(y0, r0.top + 8));
-      let visible = (ix * iy) / area;
-      for (const c of covers) {
-        const ox = Math.max(0, Math.min(x1, c.right) - Math.max(x0, c.left)), oy = Math.max(0, Math.min(y1, c.bottom) - Math.max(y0, c.top));
-        visible -= (ox * oy) / area;
-      }
-      if (visible > 0.97) { best = spot; break; }
-      if (visible > bestScore) { bestScore = visible; best = spot; }
-    }
-    cat.group.position.copy(best);
-    dirty = true;
-  };
-  const relayout = () => { layout(); placeCat(); };
   layout();
-  placeCat();
-  const settle = setTimeout(placeCat, 2500); // once the desklets are in place
-  const ro = new ResizeObserver(relayout);
+  const ro = new ResizeObserver(layout);
   ro.observe(canvas);
 
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -664,7 +640,6 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   return {
     stop() {
       cancelAnimationFrame(raf);
-      clearTimeout(settle);
       ro.disconnect();
       removeEventListener("pointermove", onMove);
       removeEventListener("pointermove", onHover);
