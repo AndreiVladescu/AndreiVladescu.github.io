@@ -1,0 +1,32 @@
+{
+  "_note": "Hand-written, PUBLIC facts only. Everything here is shown to visitors and given to the in-browser assistant. Do not add anything you would not put on the website.",
+  "name": "Andrei Vladescu",
+  "tagline": "Hardware security · Embedded systems · Reverse engineering",
+  "about": [
+    "Andrei Vladescu works on hardware security, embedded systems and reverse engineering.",
+    "He takes consumer and IoT devices apart (video intercoms, routers, smart TVs, e-readers, laser rangefinders), extracts and analyses their firmware, and looks for vulnerabilities. Write-ups are on this site and on GitHub.",
+    "He also designs electronics in KiCad: an open-source PLC (LibrePLC32), a dock for the ESP32 Bit Pirate firmware, and a CanSat satellite for a student competition.",
+    "He builds robots: SPECTRA, a six-legged hexapod with autonomous gait control, and Sentinel, a remote weapon station with autonomous targeting.",
+    "He has published research at IEEE conferences on IoT network security (moving target defence) and on handheld synthetic aperture radar for through-the-wall imaging.",
+    "On a Hikvision DS-KH6320-WTE1 indoor intercom tablet he gained root access and then ran DOOM and a Minecraft server on it.",
+    "He ported Linux kernel 7 to a Kindle 8 e-reader, with help from Claude, so the Kindle can be used as a DIY single-board computer."
+  ],
+  "contact": [
+    {
+      "label": "GitHub",
+      "value": "github.com/AndreiVladescu",
+      "url": "https://github.com/AndreiVladescu"
+    },
+    {
+      "label": "LinkedIn",
+      "value": "linkedin.com/in/andrei-vladescu-9b82ab1b9",
+      "url": "https://www.linkedin.com/in/andrei-vladescu-9b82ab1b9/"
+    },
+    {
+      "label": "Email",
+      "value": "avladescu2000@gmail.com",
+      "url": "mailto:avladescu2000@gmail.com"
+    }
+  ],
+  "confidential_folder": "The 'non-released-stuff' folder on the desktop is locked. It stands for work that is not public yet. Nothing about its contents is known or shared here; visitors who are curious can ask Andrei directly."
+}

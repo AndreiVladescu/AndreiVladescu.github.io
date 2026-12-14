@@ -1,0 +1,187 @@
+// AI assistant: Qwen3-0.6B running locally in the visitor's browser via WebLLM (WebGPU).
+// It only ever sees the public knowledge base from kb.js. Without WebGPU it falls
+// back to plain search over the same facts.
+import { h, icon, esc, markdown } from "../util.js";
+import { DESKTOP, HOME } from "../vfs.js";
+
+const WEBLLM = "https://esm.run/@mlc-ai/web-llm@0.2.89";
+const MODELS = { f16: "Qwen3-0.6B-q4f16_1-MLC", f32: "Qwen3-0.6B-q4f32_1-MLC" };
+const SUGGEST = [
+  "What does Andrei work on?",
+  "How many electronics projects has he done?",
+  "Tell me about the Hikvision intercom research",
+  "What is LibrePLC32?",
+  "How can I contact him?",
+  "What's in the confidential folder?",
+];
+
+let engine = null, loading = null, instance = null;
+
+export function launchAssistant(os, { question } = {}) {
+  if (instance) { os.wm.focus(instance.win); if (question) instance.ask(question); return instance.win; }
+  const history = [];
+  let busy = false;
+
+  const msgs = h("div", { class: "ai-msgs", role: "log", "aria-live": "polite" });
+  const ta = h("textarea", { class: "ai-in", rows: "1", placeholder: "Ask about Andrei's projects…", "aria-label": "Question" });
+  const sendBtn = h("button", { class: "ai-send", "aria-label": "Send", title: "Send (Enter)", html: icon("send", 17) });
+  const chip = h("span", { class: "ai-chip" });
+  const head = h("div", { class: "ai-head" },
+    h("span", { class: "ai-logo", html: icon("spark", 18) }),
+    h("div", {}, h("b", {}, "Ask about Andrei"), h("small", {}, "Qwen3-0.6B · runs in your browser")), chip);
+  const body = h("div", { class: "assistant" }, head, msgs,
+    h("form", { class: "ai-form", onsubmit: (e) => { e.preventDefault(); send(); } }, ta, sendBtn),
+    h("div", { class: "ai-foot" }, "Your questions stay on your device. It only knows public info from this site and can be wrong."));
+  const win = os.wm.open({ title: "Assistant", icon: "spark", app: "assistant", body, onClose: () => { instance = null; engine?.interruptGenerate?.(); } });
+
+  const setChip = () => {
+    chip.className = "ai-chip " + (engine ? "ready" : loading ? "busy" : "off");
+    chip.textContent = engine ? "model ready" : loading ? "loading…" : navigator.gpu ? "model not loaded" : "search mode";
+  };
+  setChip();
+
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 140) + "px"; });
+
+  function bubble(role, html = "") {
+    const el = h("div", { class: `ai-msg ${role}` }, h("div", { class: "ai-bubble md", html }));
+    msgs.append(el);
+    msgs.scrollTop = msgs.scrollHeight;
+    return el;
+  }
+
+  function intro() {
+    const el = bubble("bot", `<p>Hi! I'm a small language model running <b>on your own GPU</b>. Ask me about ${esc(os.profile.name)}'s projects, research or how to get in touch.</p>`);
+    el.append(h("div", { class: "ai-suggest" }, ...SUGGEST.map((s) => h("button", { class: "ai-sg", onclick: () => ask(s) }, s))));
+  }
+
+  function sources(el, chunks) {
+    const seen = new Set();
+    const chips = [];
+    for (const c of chunks) {
+      const r = c.ref;
+      if (!r) continue;
+      const key = r.kind + (r.name || "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (r.kind === "project") chips.push(h("button", { class: "ai-src", onclick: () => os.openPath([...DESKTOP, r.name]) }, h("span", { html: icon("folder", 12) }), r.name));
+      if (r.kind === "about") chips.push(h("button", { class: "ai-src", onclick: () => os.openPath([...HOME, "about-me.md"]) }, h("span", { html: icon("text", 12) }), "about-me.md"));
+      if (r.kind === "pub") chips.push(h("button", { class: "ai-src", onclick: () => os.openPath([...HOME, "Documents", "Publications"]) }, h("span", { html: icon("book", 12) }), "Publications"));
+    }
+    if (chips.length) el.append(h("div", { class: "ai-sources" }, h("span", {}, "Sources"), ...chips));
+  }
+
+  function ask(q) { ta.value = q; send(); }
+
+  async function send() {
+    const q = ta.value.trim();
+    if (!q || busy) return;
+    ta.value = ""; ta.style.height = "auto";
+    bubble("user", esc(q));
+    const chunks = os.kb.search(q, 4);
+    if (!engine) {
+      if (!navigator.gpu) return searchAnswer(q, chunks, "Your browser doesn't support WebGPU, so I can't run the model here. This is what the site says:");
+      return offerLoad(q, chunks);
+    }
+    await llmAnswer(q, chunks);
+  }
+
+  function searchAnswer(q, chunks, lead) {
+    const el = bubble("bot");
+    const b = el.querySelector(".ai-bubble");
+    if (!chunks.length) {
+      b.innerHTML = markdown(`I couldn't find anything about that on this site. You can ask Andrei directly: ${os.profile.contact.map((c) => `[${c.label}](${c.url})`).join(" · ")}.`);
+      return;
+    }
+    b.innerHTML = markdown(`${lead}\n\n` + chunks.slice(0, 3).map((c) => `**${c.title}.** ${c.text.slice(0, 420)}${c.text.length > 420 ? "…" : ""}`).join("\n\n"));
+    sources(el, chunks);
+  }
+
+  function offerLoad(q, chunks) {
+    const el = bubble("bot", "<p>To answer in my own words I need to download the model once (<b>about 350 MB</b>, cached by your browser afterwards). It runs on your GPU; nothing you type is sent anywhere.</p>");
+    const btns = h("div", { class: "ai-load" },
+      h("button", { class: "btn primary", onclick: async () => { btns.remove(); await load(el); if (engine) llmAnswer(q, chunks); } }, "Download & run the model"),
+      h("button", { class: "btn", onclick: () => { btns.remove(); searchAnswer(q, chunks, "Here's what the site says:"); } }, "Just search the site"));
+    el.append(btns);
+  }
+
+  async function load(el) {
+    const bar = h("div", { class: "ai-progress" }, h("i"));
+    const label = h("small", { class: "ai-progress-label" }, "Preparing…");
+    el.append(bar, label);
+    try {
+      if (!loading) {
+        loading = (async () => {
+          const adapter = await navigator.gpu.requestAdapter();
+          if (!adapter) throw new Error("No WebGPU adapter available.");
+          const model = adapter.features.has("shader-f16") ? MODELS.f16 : MODELS.f32;
+          const webllm = await import(/* @vite-ignore */ WEBLLM);
+          return webllm.CreateMLCEngine(model, {
+            initProgressCallback: (p) => {
+              os.setAIStatus?.("loading", p.progress);
+              document.querySelectorAll(".ai-progress i").forEach((i) => (i.style.width = `${Math.round(p.progress * 100)}%`));
+              document.querySelectorAll(".ai-progress-label").forEach((l) => (l.textContent = p.text.replace(/\[.*?\]\s*/, "").slice(0, 120)));
+            },
+          });
+        })();
+        setChip();
+      }
+      engine = await loading;
+      os.setAIStatus?.("ready");
+      bar.remove(); label.remove();
+      os.notify("Assistant ready", "Qwen3-0.6B is loaded and running on your GPU.", "spark");
+    } catch (e) {
+      console.error(e);
+      loading = null;
+      os.setAIStatus?.("off");
+      label.textContent = "Couldn't load the model: " + e.message;
+      bar.remove();
+    }
+    setChip();
+  }
+
+  async function llmAnswer(q, chunks) {
+    busy = true;
+    sendBtn.innerHTML = icon("stop", 17);
+    sendBtn.onclick = (e) => { e.preventDefault(); engine.interruptGenerate(); };
+    const el = bubble("bot", '<span class="ai-typing"><i></i><i></i><i></i></span>');
+    const b = el.querySelector(".ai-bubble");
+    const facts = [os.kb.core, ...chunks.map((c) => `[${c.title}] ${c.text}`)].map((f) => "- " + f).join("\n");
+    const system =
+      `You are the assistant on ${os.profile.name}'s personal website. Visitors ask about him and his work.\n` +
+      `Rules:\n- Use ONLY the FACTS below. If they don't contain the answer, say you don't know and suggest contacting him by email or LinkedIn.\n` +
+      `- Never invent projects, employers, dates, numbers, places or links. Never guess private or unreleased information.\n` +
+      `- Speak about ${os.profile.name.split(" ")[0]} in the third person. Be concise: at most 5 sentences or a short list.\n\nFACTS:\n${facts}`;
+    const messages = [{ role: "system", content: system }, ...history.slice(-4), { role: "user", content: q }];
+    let text = "";
+    try {
+      const stream = await engine.chat.completions.create({
+        messages, stream: true, temperature: 0.3, top_p: 0.9, max_tokens: 450, extra_body: { enable_thinking: false },
+      });
+      for await (const part of stream) {
+        text += part.choices[0]?.delta?.content || "";
+        b.innerHTML = markdown(clean(text)) || '<span class="ai-typing"><i></i><i></i><i></i></span>';
+        msgs.scrollTop = msgs.scrollHeight;
+      }
+    } catch (e) {
+      console.error(e);
+      text += `\n\n_(stopped: ${e.message})_`;
+    }
+    text = clean(text) || "Sorry, I couldn't come up with an answer.";
+    b.innerHTML = markdown(text);
+    sources(el, chunks);
+    history.push({ role: "user", content: q }, { role: "assistant", content: text });
+    busy = false;
+    sendBtn.innerHTML = icon("send", 17);
+    sendBtn.onclick = null;
+  }
+
+  const clean = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
+
+  intro();
+  instance = { win, ask };
+  if (question) ask(question);
+  setTimeout(() => ta.focus(), 50);
+  win.focusInput = () => ta.focus();
+  return win;
+}

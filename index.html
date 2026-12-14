@@ -1,261 +1,81 @@
----
-layout: default
-title:
-sidebar_links:
-  - id: security
-    label: Security & RE
-  - id: hardware
-    label: Hardware Design
-  - id: robotics
-    label: Robotics
-  - id: publications
-    label: Publications
-  - id: profiles
-    label: Other Websites
----
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Andrei Vladescu — Hardware security · Embedded systems · Reverse engineering</title>
+  <meta name="description" content="Andrei Vladescu: hardware security, embedded systems and reverse engineering. Projects, publications and write-ups, presented as a Linux desktop in your browser.">
+  <meta property="og:title" content="Andrei Vladescu">
+  <meta property="og:description" content="Hardware security · Embedded systems · Reverse engineering">
+  <meta name="theme-color" content="#0b0b12">
+  <link rel="canonical" href="https://andreivladescu.github.io/">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23cba6f7'/><stop offset='1' stop-color='%2389b4fa'/></linearGradient></defs><path d='M50 6 88 28v44L50 94 12 72V28z' fill='%230b0b12' stroke='url(%23g)' stroke-width='8'/><path d='M36 38 50 62 64 38' fill='none' stroke='url(%23g)' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="stylesheet" href="os/css/os.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "./os/vendor/three/three.module.js",
+        "three/addons/": "./os/vendor/three/addons/"
+    } }
+  </script>
+  <script type="module" src="os/js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="classic/">Skip the desktop: open the classic site</a>
+  <noscript>
+    <div class="fatal"><p>This site is a desktop that needs JavaScript.</p><a href="classic/">Open the classic site →</a></div>
+  </noscript>
 
-<!-- Security & RE ─────────────────────────────────────────────── -->
-<section id="security">
-  <div class="section-head"><h2>Security &amp; Reverse Engineering</h2></div>
-  <div class="cards">
-
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/Deco-X55-OpenWrt/main/img/bench_green_led.jpg')">
-      <div class="img-card-body">
-        <div class="card-title">Flashing OpenWRT on Tp-Link Deco X55</div>
-        <div class="card-desc">Removing closed-source software from Tp-Link Deco X55.</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Deco-X55-OpenWrt/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Deco-X55-OpenWrt">[repo]</a>
-        </div>
-      </div>
-    </div>
-    
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/Kindle8-Linux-Kernel-7-porting-DIY-SBC/img/esp32_bit_pirate_dock_re.jpeg')">
-      <div class="img-card-body">
-        <div class="card-title">Porting Linux Kernel 7 to a Kindle 8 using Claude</div>
-        <div class="card-desc">Using Claude to port Linux Kernel 7 to a Kindle 8 and use it as a DIY SBC.</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Kindle8-Linux-Kernel-7-porting-DIY-SBC/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Kindle8-Linux-Kernel-7-porting-DIY-SBC">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/Hikvision-DS-KH6320-WTE1-Running-Doom/img/doom.jpeg')">
-      <div class="img-card-body">
-        <div class="card-title">DOOM and Minecraft on Hikvision Intercom Tablet</div>
-        <div class="card-desc">Root access on DS-KH6320-WTE1 indoor tablet, then porting DOOM and a Minecraft server to it.</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Hikvision-DS-KH6320-WTE1-Running-Doom/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Hikvision-DS-KH6320-WTE1-Running-Doom">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/Hikvision-Intercom-RE/img/back_shield.png')">
-      <div class="img-card-body">
-        <div class="card-title">Hikvision DS-KV6113 Videointercom RE</div>
-        <div class="card-desc">Vulnerability research and reverse engineering of a networked videointercom</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Hikvision-Intercom-RE/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Hikvision-Intercom-RE">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/Hisense-Smart-TV-50A6N-FW-Analysis/refs/heads/main/images/mainboard_frontside.png')">
-      <div class="img-card-body">
-        <div class="card-title">Hisense 50A6N Smart TV — FW Analysis</div>
-        <div class="card-desc">Smart TV firmware analysis for security vulnerabilities</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Hisense-Smart-TV-50A6N-FW-Analysis/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Hisense-Smart-TV-50A6N-FW-Analysis">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/TP-Link-Archer-A5-Analysis/images/banner.jpeg')">
-      <div class="img-card-body">
-        <div class="card-title">TP-Link Archer A5 Analysis</div>
-        <div class="card-desc">Hardware teardown and firmware RE</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/TP-Link-Archer-A5-Analysis/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/TP-Link-Archer-A5-Analysis">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/Exploiting-DIR-600-Router/images/banner.jpg')">
-      <div class="img-card-body">
-        <div class="card-title">Exploiting the D-Link DIR-600 Router</div>
-        <div class="card-desc">FW extraction and analysis</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Exploiting-DIR-600-Router/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Exploiting-DIR-600-Router">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://andreivladescu.github.io/Reverse-Engineering-Laser-Rangefinder/images/rangefinder.jpg')">
-      <div class="img-card-body">
-        <div class="card-title">Laser Rangefinder Reverse Engineering</div>
-        <div class="card-desc">Disassembly and protocol analysis of a laser rangefinder</div>
-        <div class="card-links">
-          <a href="https://andreivladescu.github.io/Reverse-Engineering-Laser-Rangefinder/">[site]</a>
-          <a href="https://github.com/AndreiVladescu/Reverse-Engineering-Laser-Rangefinder">[repo]</a>
-        </div>
-      </div>
-    </div>
-
+  <div id="boot" aria-hidden="true">
+    <div class="boot-logo"></div>
+    <div class="boot-log"></div>
+    <div class="boot-hint">press any key to skip</div>
   </div>
-</section>
 
-<!-- Hardware Design ─────────────────────────────────────────────── -->
-<section id="hardware">
-  <div class="section-head"><h2>Hardware Design</h2></div>
-  <div class="cards">
-
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/LibrePLC32/main/img/pcb.png')">
-      <div class="img-card-body">
-        <div class="card-title">LibrePLC32</div>
-        <div class="card-desc">Open-source KiCad-based PLC</div>
-        <div class="card-links">
-          <a href="https://github.com/AndreiVladescu/LibrePLC32">[repo]</a>
-        </div>
+  <header id="bar" role="banner">
+    <div class="bar-l">
+      <button id="bar-logo" class="pill logo" aria-label="Open launcher (Alt+Space)" title="Launcher (Alt+Space)"><span class="hex"></span></button>
+      <nav id="bar-ws" class="pill" aria-label="Workspaces"></nav>
+      <div id="bar-title" class="pill title" aria-live="polite">Desktop</div>
+    </div>
+    <div class="bar-c"><div id="bar-clock" class="pill clock"></div></div>
+    <div class="bar-r">
+      <button id="m-ai" class="pill mod ai" title="Assistant (Alt+A)" aria-label="Open the assistant"><span class="ai-dot"></span><span>ai</span></button>
+      <div class="pill mods">
+        <span id="m-net" class="mod"></span>
+        <span id="m-cpu" class="mod"></span>
+        <span id="m-mem" class="mod"></span>
+        <span id="m-bat" class="mod" hidden></span>
+      </div>
+      <button id="m-power" class="pill mod power" aria-label="Session menu" title="Session"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M7.2 6.7a7 7 0 1 0 9.6 0"/></svg></button>
+      <div id="power-menu" class="menu" hidden>
+        <button data-act="lock">Lock <kbd>Alt+L</kbd></button>
+        <button data-act="reboot">Reboot</button>
+        <button data-act="classic">Log out → classic site</button>
       </div>
     </div>
+  </header>
 
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/ESP32-Bit-Pirate-Dock/main/images/pcb.png')">
-      <div class="img-card-body">
-        <div class="card-title">ESP32 Bit Pirate Dock</div>
-        <div class="card-desc">ESP32 Bit Pirate Dock for the ESP32 Bit Pirate firmware</div>
-        <div class="card-links">
-          <a href="https://github.com/AndreiVladescu/ESP32-Bit-Pirate-Dock">[repo]</a>
-        </div>
-      </div>
+  <main id="desktop" aria-label="Desktop">
+    <div id="icons" aria-label="Desktop folders"></div>
+    <div id="windows"></div>
+    <button id="dock-launch" class="fab" aria-label="Open launcher"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9-5.7-1.8L10.2 9z"/></svg></button>
+  </main>
+
+  <div id="notes" aria-live="polite"></div>
+
+  <div id="launcher" hidden>
+    <div class="ln-box" role="dialog" aria-label="Launcher">
+      <div class="ln-search"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input placeholder="Search apps, projects, files… or ask a question" aria-label="Search"></div>
+      <ul class="ln-list" role="listbox"></ul>
+      <div class="ln-keys"><kbd>Alt</kbd>+<kbd>Enter</kbd> terminal · <kbd>Alt</kbd>+<kbd>Q</kbd> close · <kbd>Alt</kbd>+<kbd>V</kbd> float · <kbd>Alt</kbd>+<kbd>F</kbd> fullscreen · <kbd>Alt</kbd>+<kbd>1–5</kbd> workspace · <kbd>Alt</kbd>+<kbd>←/→</kbd> focus</div>
     </div>
-
-    <div class="card img-card" style="--thumb: url('https://github.com/AndreiVladescu/AndreiVladescu.github.io/blob/main/ext_img/1682937540641.jpeg?raw=true')">
-      <div class="img-card-body">
-        <div class="card-title">ROSPIN CanSat 2023</div>
-        <div class="card-desc">CanSat satellite for agricultural field change detection.</div>
-        <div class="card-links">
-          <a href="https://github.com/Aleexuta/S4ndHunt3rs-Romanian-CanSat-and-Rocketry-Competition-2023">[repo]</a>
-      </div>
-    </div>
-
   </div>
-</section>
 
-<!-- Robotics ───────────────────────────────────────────────────── -->
-<section id="robotics">
-  <div class="section-head"><h2>Robotics</h2></div>
-  <div class="cards">
-
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/SPECTRA/refs/heads/main/images/hexapod_robot.jpg')">
-      <div class="img-card-body">
-        <div class="card-title">SPECTRA — Hexapod Robot</div>
-        <div class="card-desc">Six-legged walking robot with autonomous gait control.</div>
-        <div class="card-links">
-          <a href="https://github.com/AndreiVladescu/SPECTRA">[repo]</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card img-card" style="--thumb: url('https://raw.githubusercontent.com/AndreiVladescu/Sentinel/refs/heads/main/sentinel.jpg')">
-      <div class="img-card-body">
-        <div class="card-title">Sentinel — Autonomous Weapon Station</div>
-        <div class="card-desc">Remote controlled weapon station enhanced with autonomous targeting capabilities.</div>
-        <div class="card-links">
-          <a href="https://github.com/AndreiVladescu/Sentinel">[repo]</a>
-        </div>
-      </div>
-    </div>
-
+  <div id="lock" hidden>
+    <div class="lk-time"></div>
+    <div class="lk-date"></div>
+    <div class="lk-user"><span class="hex"></span>guest</div>
+    <button class="btn">Unlock</button>
   </div>
-</section>
-
-<!-- Publications ────────────────────────────────────────────────── -->
-<section id="publications">
-  <div class="section-head"><h2>Publications</h2></div>
-  <div class="pub-list">
-
-    <div class="card pub">
-      <div class="pub-year">2025</div>
-      <div class="pub-body">
-        <div class="pub-venue">International Conference on Control Systems and Computer Science</div>
-        <div class="card-title">Securing IoT Networks through Moving Target Defence</div>
-        <div class="card-links">
-          <a href="https://ieeexplore.ieee.org/document/11181607">[paper]</a>
-          <a href="https://github.com/AndreiVladescu/DDOS-Dodger">[repo]</a>
-        </div>
-        <div class="pub-doi"><a href="https://doi.org/10.1109/cscs66924.2025.00087">DOI: 10.1109/cscs66924.2025.00087</a></div>
-      </div>
-    </div>
-
-    <div class="card pub">
-      <div class="pub-year">2023</div>
-      <div class="pub-body">
-        <div class="pub-venue">IEEE International Geoscience and Remote Sensing Symposium</div>
-        <div class="card-title">Handheld Synthetic Aperture Radar for Through the Wall Imaging: Motion Errors Compensation</div>
-        <div class="card-links">
-          <a href="https://www.researchgate.net/publication/374884283_Handheld_Synthetic_Aperture_Radar_for_Through_the_Wall_Imaging_Motion_Errors_Compensation">[paper]</a>
-          <a href="https://github.com/AndreiVladescu/Referential-distance-measurement">[repo]</a>
-        </div>
-        <div class="pub-doi"><a href="https://doi.org/10.1109/igarss52108.2023.10281951">DOI: 10.1109/igarss52108.2023.10281951</a></div>
-      </div>
-    </div>
-
-    <div class="card pub">
-      <div class="pub-year">2023</div>
-      <div class="pub-body">
-        <div class="pub-venue">International Students Conference</div>
-        <div class="card-title">Modern Automated Weapon Station</div>
-        <div class="card-links">
-          <a href="https://mta.ro/evenimente/cerc-2023">[site]</a>
-        </div>
-      </div>
-    </div>
-
-  </div>
-</section>
-
-<!-- Other Websites ─────────────────────────────────────────────── -->
-<section id="profiles">
-  <div class="section-head"><h2>Other Websites</h2></div>
-  <div class="cards">
-
-    <div class="card">
-      <div class="card-title">Instructables</div>
-      <div class="card-desc">DIY project write-ups and tutorials.</div>
-      <div class="card-links">
-        <a href="https://www.instructables.com/member/SorinSalam/instructables/">[site]</a>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">GrabCAD</div>
-      <div class="card-desc">3D CAD models and mechanical designs.</div>
-      <div class="card-links">
-        <a href="https://grabcad.com/andrei.vladescu-2/models">[site]</a>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Thingiverse</div>
-      <div class="card-desc">3D-printable designs and open-source hardware.</div>
-      <div class="card-links">
-        <a href="https://www.thingiverse.com/sorinsalam/designs">[site]</a>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Makerworld</div>
-      <div class="card-desc">3D-printable designs.</div>
-      <div class="card-links">
-        <a href="https://makerworld.com/en/@user_954746391/upload">[site]</a>
-      </div>
-    </div>
-    
-  </div>
-</section>
+</body>
+</html>

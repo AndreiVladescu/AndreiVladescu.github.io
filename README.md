@@ -1,25 +1,18 @@
-# My Awesome Site
+# andreivladescu.github.io
 
-Welcome to **My Awesome Site**! This is a GitHub Pages website using the [Slate theme](https://github.com/pages-themes/slate) with Jekyll.
+My site, as a Hyprland-style Linux desktop that runs in the browser.
 
-## About
+- `/` is the desktop (`index.html`, `os/`). It opens the classic page in a browser window, shows the projects as folders with their real repository files, and has a terminal, a 3D viewer for STL/STEP, a KiCad viewer (KiCanvas), a real Linux 6.8 kernel (v86, started with `boot` in the terminal) and an AI assistant (Qwen3-0.6B via WebLLM, running on the visitor's GPU).
+- `/classic/` is the plain portfolio page (`classic/index.html`, Jekyll layout in `_layouts/`).
 
-This site is powered by Jekyll and the Slate theme. It's designed to be a minimal and professional-looking website for showcasing content.
+## Updating the projects
 
-## Features
+The desktop reads `os/data/projects.json`, generated from the project cards in `classic/index.html`:
 
-- **Responsive Design**: The Slate theme provides a clean and responsive design.
-- **Pagination**: Pages are automatically paginated for easy navigation.
-- **SEO Optimized**: Integrated with SEO best practices to help improve search engine visibility.
-- **Feed**: An RSS feed is available for subscribing to updates.
+```sh
+python3 tools/build_os_data.py
+```
 
-## Getting Started
+The script calls the GitHub API **without a token**, so it can only ever see public repositories and public profile fields. The assistant knows only what is in `os/data/projects.json` and `os/data/profile.json`; edit `profile.json` to change what it says about me, and keep it to public facts.
 
-To set up this website locally, follow these steps:
-
-### Prerequisites
-
-1. **Ruby**: Make sure you have Ruby installed. You can install it from [Ruby's official site](https://www.ruby-lang.org/en/downloads/).
-2. **Bundler**: Install Bundler, which helps manage Jekyll dependencies. Run:
-   ```sh
-   gem install bundler
+Third-party code and licenses: `os/vendor/README.md`.
