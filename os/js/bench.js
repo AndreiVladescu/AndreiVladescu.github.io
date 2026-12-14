@@ -454,79 +454,93 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     glow.visible = haze.visible = on;
   };
 
-  // ── the cat: a ginger tabby asleep on the desk, back to the viewer ────────
+  // ── the cat: a ginger tabby asleep in a loaf on the desk, back to the viewer ─
   // It breathes; clicking it makes the tail swish and an ear flick.
   const cat = (() => {
     const g = new THREE.Group();
+    // Wrapped round the body: u runs round the girth (belly seam at both edges, spine in the middle),
+    // v along the spine. So the edges are the cream belly and the stripes cross the back.
     const fur = canvasTex(256, 256, (c, w, h) => {
       c.fillStyle = "#e48a3e"; c.fillRect(0, 0, w, h);
-      c.fillStyle = "#c2672a";
-      for (let i = 0; i < 9; i++) { // tabby stripes across the back (the sphere's poles are at head and tail)
-        const y = 22 + i * 25 + (i % 2) * 4;
-        c.beginPath(); c.moveTo(0, y);
-        for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x / 19 + i) * 4);
-        for (let x = w; x >= 0; x -= 16) c.lineTo(x, y + 9 - (i % 3) * 2 + Math.sin(x / 23 + i) * 3);
+      c.fillStyle = "#cf7430";
+      for (let i = 0; i < 10; i++) { // faint tabby stripes, tapering down the flanks
+        const y = 30 + i * 21 + (i % 2) * 3, x0 = 74 + (i % 3) * 7, x1 = w - 74 - ((i + 1) % 3) * 7, t = 3.2 - (i % 3) * 0.5;
+        c.beginPath(); c.moveTo(x0, y);
+        for (let x = x0; x <= x1; x += 8) c.lineTo(x, y - t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
+        for (let x = x1; x >= x0; x -= 8) c.lineTo(x, y + t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
         c.fill();
+      }
+      c.fillStyle = "#f3ede2";
+      for (const side of [0, 1]) { // the belly, with a ragged edge where the fur overlaps
+        c.beginPath(); c.moveTo(side * w, 0);
+        for (let y = 0; y <= h; y += 4) {
+          const d = 60 + Math.sin(y / 6.5 + side) * 3 + Math.sin(y / 2.3 + side * 2) * 2.5;
+          c.lineTo(side ? w - d : d, y);
+        }
+        c.lineTo(side * w, h); c.fill();
       }
     });
     const furMat = thin(toon(0xffffff, { map: fur }), 0.0024);
     const plain = thin(toon(0xe48a3e), 0.0024);
-    const dark = thin(toon(0xc2672a), 0.0022);
-    const ball = (sx, sy, sz, mat, x, y, z, seg = 32) => {
+    const dark = thin(toon(0xcf7430), 0.0022);
+    const white = thin(toon(0xf3ede2), 0.0022);
+    const ball = (sx, sy, sz, mat, x, y, z, seg = 24) => {
       const m = mesh(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), mat);
       m.scale.set(sx, sy, sz); m.position.set(x, y, z);
       return m;
     };
-    // body: poles along the spine so the stripes run across it
-    const bodyGeo = new THREE.SphereGeometry(1, 40, 28);
-    bodyGeo.rotateZ(Math.PI / 2);
-    const body = mesh(bodyGeo, furMat);
-    body.scale.set(9.5, 5.9, 6.8); body.position.set(0, 5.1, 0);
-    g.add(body);
-    g.add(ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, 3.2), ball(4.6, 4.2, 3.4, plain, -4.6, 3.9, -3.2)); // haunches
-    // white belly: it shows low along both sides, with a few tufts sticking out
-    const white = thin(toon(0xf3ede2), 0.0022);
-    g.add(ball(8.4, 2.4, 6.3, white, 0.6, 1.5, 0));
-    for (const side of [-1, 1]) {
-      for (const [x, y, tilt] of [[-2.4, 0.75, 0.95], [0.4, 0.6, 1.05], [3.0, 0.8, 0.9]]) {
-        const tuft = mesh(new THREE.ConeGeometry(0.26, 0.75, 5), white);
-        tuft.position.set(x, y, side * 5.95);
-        tuft.rotation.set(side * (Math.PI / 2 + tilt), 0, 0);
-        g.add(tuft);
-      }
-      g.add(ball(1.5, 0.75, 1.2, white, -7.0, 0.55, side * 3.7, 16)); // hind feet
+    // body: a long loaf turned round the spine. Rump, a gentle rise at the hips, waist, shoulders, neck.
+    const profile = new THREE.SplineCurve([[0.01, -10], [2.8, -9.6], [4.6, -8.2], [5.5, -5.8], [5.2, -2.8], [4.7, 0.2],
+      [4.5, 3], [4.1, 5.4], [3.3, 7.4], [2.1, 8.8], [0.01, 9.5]].map(([r, x]) => new THREE.Vector2(r, x))).getPoints(30);
+    const bodyGeo = new THREE.LatheGeometry(profile, 28, Math.PI / 2);
+    bodyGeo.rotateZ(-Math.PI / 2); // spine along x, head at +x
+    const bp = bodyGeo.attributes.position, lift = 3.3;
+    for (let i = 0; i < bp.count; i++) { // flatten the underside so it sits on the desk
+      const y = bp.getY(i);
+      bp.setY(i, (y < 0 ? y * 0.6 : y * 1.1) + lift);
     }
+    bodyGeo.computeVertexNormals();
+    const body = mesh(bodyGeo, furMat);
+    g.add(body);
+    for (const side of [-1, 1]) {
+      const haunch = ball(3.9, 3.2, 1.7, plain, -5.6, 3.2, side * 4.2); // folded hind leg
+      haunch.rotation.z = 0.22;
+      g.add(haunch);
+      g.add(ball(1.6, 0.7, 1.0, white, -1.6, 0.6, side * 4.6, 16)); // white hind foot peeking out
+      g.add(ball(1.3, 0.6, 1.0, white, 9.2, 0.5, side * 1.5, 16)); // tucked front paw
+    }
+    g.add(ball(2.2, 2.3, 3.1, white, 7.7, 2.6, 0, 20)); // white chest
+    g.add(ball(3.1, 2.9, 3.3, plain, 8.3, 5.4, 0)); // neck
     const head = new THREE.Group();
-    head.position.set(8.4, 6.0, 0.5);
-    head.rotation.set(0.08, 0.12, -0.18); // resting, tipped forward
-    head.add(ball(3.9, 3.4, 4.1, plain, 0, 0, 0));
-    head.add(ball(0.9, 0.25, 2.6, dark, -0.4, 3.2, 0, 16)); // the "M" on the forehead, seen from behind as a stripe
-    const ears = [];
+    head.position.set(10.5, 7.3, 0.3);
+    head.rotation.set(0.06, 0.1, -0.14); // resting, tipped forward
+    head.add(ball(3.4, 3.1, 3.7, plain, 0, 0, 0));
+    head.add(ball(1.3, 1.0, 1.8, white, 2.3, -1.2, 0, 16)); // muzzle and chin
+    const ears = [], earGeo = new THREE.ConeGeometry(1.95, 3.9, 4).rotateY(Math.PI / 4).scale(0.45, 1, 1); // a flat, wide triangle
     for (const side of [-1, 1]) {
       const ear = new THREE.Group();
-      ear.position.set(0.2, 2.6, side * 2.0);
-      ear.rotation.set(side * 0.32, 0, -0.1);
-      const outer = mesh(new THREE.ConeGeometry(1.35, 2.7, 4), plain);
-      outer.position.y = 1.2; outer.rotation.y = Math.PI / 4; outer.scale.set(0.75, 1, 1.15);
+      ear.position.set(0.2, 2.1, side * 2.0);
+      ear.rotation.set(side * 0.3, 0, -0.1);
+      const outer = mesh(earGeo, plain);
+      outer.position.y = 1.45;
       ear.add(outer);
       head.add(ear);
       ears.push(ear);
     }
     g.add(head);
-    g.add(ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, -1.7, 20), ball(2.2, 1.2, 1.4, plain, 10.8, 1.0, 1.9, 20)); // front paws
-    // the tail: a chain of segments curling round the near side, its tip by the paws
-    const N = 12, segLen = 1.45, tail = [];
+    // the tail: a slim chain of segments rooted inside the rump, wrapped forward along the near flank
+    const N = 12, segLen = 1.3, tail = [];
     let parent = new THREE.Group();
-    parent.position.set(-6.6, 1.5, -0.9); // starts inside the rump, so it's attached
-    parent.rotation.y = Math.PI - 0.62;
+    parent.position.set(-7.8, 0.7, -1.2); // well inside the rump, so it's attached
+    parent.rotation.y = Math.PI - 0.3;
     g.add(parent);
     for (let i = 0; i < N; i++) {
-      const r = 0.66 - (i / N) * 0.24;
-      const seg = mesh(new THREE.CapsuleGeometry(r, segLen, 6, 14), i % 3 === 1 ? dark : plain);
+      const r = 0.6 - (i / N) * 0.26;
+      const seg = mesh(new THREE.CapsuleGeometry(r, segLen, 4, 10), i % 3 === 2 ? dark : plain);
       seg.rotation.z = Math.PI / 2; seg.position.x = segLen / 2;
       const joint = new THREE.Group();
       joint.add(seg);
-      joint.userData.base = i === 0 ? 0 : -0.26;
+      joint.userData.base = i === 0 ? 0 : i < 7 ? -0.5 : 0;
       joint.rotation.y = joint.userData.base;
       parent.add(joint);
       tail.push(joint);
@@ -535,10 +549,10 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       joint.add(next);
       parent = next;
     }
-    // curled up on the power and network cables right of the logic analyser, back to the viewer
-    g.position.set(47, 0.62, 8.2);
-    g.rotation.y = 1.22;
-    g.scale.setScalar(0.8);
+    // loafing on the power and network cables right of the logic analyser, back to the viewer
+    g.position.set(31, 0.62, 10);
+    g.rotation.y = 1.45;
+    g.scale.setScalar(0.85);
     scene.add(g);
     let swish = -1, flick = 0;
     return {
@@ -548,7 +562,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       /** Advance the animation; returns whether anything moved. */
       tick(now, still) {
         let moved = false;
-        if (!still) { body.scale.y = 5.9 * (1 + 0.025 * Math.sin((now / 1000) * (2 * Math.PI / 3.6))); moved = true; }
+        if (!still) { body.scale.y = 1 + 0.022 * Math.sin((now / 1000) * (2 * Math.PI / 3.6)); moved = true; }
         if (swish >= 0) {
           const t = (now - swish) / 1000, dur = 2.4;
           const a = t < dur ? Math.sin(Math.min(1, t * 3) * Math.PI / 2) * (1 - t / dur) : 0;
@@ -558,7 +572,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
             j.rotation.z = a * 0.22 * k * k; // the tip lifts a little
           });
           const e = t < 0.45 ? Math.sin((t / 0.45) * Math.PI * 3) * (1 - t / 0.45) : 0;
-          ears[flick].rotation.x = (flick ? 1 : -1) * (0.32 + e * 0.5);
+          ears[flick].rotation.x = (flick ? 1 : -1) * (0.3 + e * 0.5);
           if (t >= dur) swish = -1;
           moved = true;
         }
