@@ -60,7 +60,9 @@ export function initAppearance(os) {
   applyTheme();
   const desklets = initDesklets(os);
   // the wallpaper waits until the desktop is up
-  requestIdleCallback?.(() => applyBg(), { timeout: 1500 }) ?? setTimeout(applyBg, 300);
+  // Safari (and so every iOS browser) has no requestIdleCallback
+  if (window.requestIdleCallback) requestIdleCallback(() => applyBg(), { timeout: 1500 });
+  else setTimeout(applyBg, 300);
 
   os.appearance = {
     state,

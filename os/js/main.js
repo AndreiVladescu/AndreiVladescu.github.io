@@ -297,6 +297,8 @@ async function main() {
     if (e.ctrlKey && e.altKey && k === "t") { e.preventDefault(); return os.openApp("terminal"); }
     if (e.altKey && !e.ctrlKey && e.code === "Digit3" && w?.open3d) { e.preventDefault(); return w.open3d(); }
     if (!e.metaKey) return;
+    // on a Mac, Cmd + arrows / L / D / E edit text and drive the browser: leave them alone there
+    if (/Mac|iPhone|iPad/.test(navigator.platform) || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
     const act = {
       arrowup: () => w && w.state !== "max" && os.wm.toggleMax(w),
       arrowdown: () => w && (w.state === "normal" ? os.wm.minimize(w) : ((w.state = "normal"), os.wm.apply(w))),
@@ -343,10 +345,10 @@ async function main() {
   const relayHash = location.hash.match(/^#vm-relay=(.+)$/);
   if (relayHash) {
     history.replaceState(null, "", location.pathname + location.search);
-    (await import("./apps/linux.js")).setRelay(decodeURIComponent(relayHash[1]));
+    (await import("./apps/linux.js")).setRelay(unhash(relayHash[1]));
     os.openApp("linux");
   }
-  const deep = relayHash ? "" : decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  const deep = relayHash ? "" : unhash(location.hash.replace(/^#\/?/, ""));
   if (deep) {
     const r = resolve(fs, deep.startsWith("/") ? deep : "/home/andrei/" + deep, HOME);
     if (r) os.openPath(r.parts);
@@ -404,13 +406,19 @@ function buildPanel(os, APPS) {
     update() {
       const { wm } = os;
       const order = [...wm.windows].sort((a, b) => a.id - b.id);
+      const had = tasks.contains(document.activeElement) ? document.activeElement.dataset.win : null;
       tasks.replaceChildren(...order.map((w) => h("button", {
         class: "task" + (w === wm.focused && !w.minimized ? " on" : "") + (w.minimized ? " min" : ""),
-        title: w.title, onclick: () => wm.toggleFromPanel(w),
+        title: w.title, "data-win": w.id, onclick: () => wm.toggleFromPanel(w),
       }, h("span", { class: "task-ic", html: icon(w.icon, 16) }), h("span", { class: "task-t" }, w.title))));
+      // keep keyboard focus on the same window's button after the rebuild
+      if (had) tasks.querySelector(`[data-win="${had}"]`)?.focus({ preventScroll: true });
     },
   };
 }
+
+/** decodeURIComponent that leaves a malformed "%…" as it is instead of throwing */
+function unhash(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
 function renderCalendar(el) {
   const now = new Date();

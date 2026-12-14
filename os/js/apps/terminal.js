@@ -127,6 +127,7 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
       if (r.node.meta.locked) { err(`ls: cannot open directory '${t}': Permission denied`); continue; }
       if (targets.length > 1) text(`${t}:`);
       const entries = r.node.type === "dir" ? [...r.node.children.values()] : [r.node];
+      const base = r.node.type === "dir" ? r.parts : r.parts.slice(0, -1);
       entries.sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: "base" }));
       const shown = all ? entries : entries.filter((e) => !e.name.startsWith("."));
       if (long) {
@@ -135,21 +136,23 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
           const perm = k === "locked" ? "d---------" : e.type === "dir" ? "drwxr-xr-x" : "-rw-r--r--";
           const owner = k === "locked" ? "root   root  " : "andrei andrei";
           const size = e.type === "dir" ? "4.0K" : fmtSize(e.size);
-          return `<span class="t-dim">${perm} ${owner} ${size.padStart(6)}</span>  ${colorName(e)}`;
+          return `<span class="t-dim">${perm} ${owner} ${size.padStart(6)}</span>  ${colorName(e, base)}`;
         }).join("<br>"));
       } else {
-        print(`<div class="t-ls">${shown.map((e) => `<span>${colorName(e)}</span>`).join("")}</div>`);
+        print(`<div class="t-ls">${shown.map((e) => `<span>${colorName(e, base)}</span>`).join("")}</div>`);
       }
     }
   };
-  const colorName = (e) => {
+  // data-open holds the absolute path, so a click opens the right thing whatever the cwd is by then
+  const colorName = (e, base) => {
     const k = kind(e);
     const cls = k === "locked" ? "t-locked" : e.type === "dir" ? "t-dir" : k === "url" ? "t-link" : ["image", "model", "kicad"].includes(k) ? "t-media" : "";
-    return `<span class="${cls}" data-open="${esc(e.name)}">${esc(e.name)}${e.type === "dir" ? "/" : ""}</span>`;
+    return `<span class="${cls}" data-open="${esc("/" + [...base, e.name].join("/"))}">${esc(e.name)}${e.type === "dir" ? "/" : ""}</span>`;
   };
   out.addEventListener("click", (e) => {
     const n = e.target.closest("[data-open]")?.dataset.open;
-    if (n) os.openPath(resolve(os.fs, n, cwdParts)?.parts || []);
+    const r = n && resolve(os.fs, n, cwdParts);
+    if (r) os.openPath(r.parts);
   });
 
   C.tree = (a) => {
@@ -158,16 +161,16 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } 
     if (!r || r.node.type !== "dir") return err("tree: not a directory");
     const lines = [esc(a[0] || ".")];
     let dirs = 0, files = 0;
-    const walk = (node, prefix, depth) => {
+    const walk = (node, prefix, depth, parts) => {
       const kids = [...node.children.values()].sort((x, y) => (y.type === "dir") - (x.type === "dir") || x.name.localeCompare(y.name));
       kids.forEach((k, i) => {
         if (lines.length > 400) return;
         const last = i === kids.length - 1;
-        lines.push(`${prefix}${last ? "└── " : "├── "}${colorName(k)}`);
-        if (k.type === "dir") { dirs++; if (!k.meta.locked && depth < 3) walk(k, prefix + (last ? "    " : "│   "), depth + 1); } else files++;
+        lines.push(`${prefix}${last ? "└── " : "├── "}${colorName(k, parts)}`);
+        if (k.type === "dir") { dirs++; if (!k.meta.locked && depth < 3) walk(k, prefix + (last ? "    " : "│   "), depth + 1, [...parts, k.name]); } else files++;
       });
     };
-    walk(r.node, "", 1);
+    walk(r.node, "", 1, r.parts);
     lines.push("", `${dirs} directories, ${files} files${lines.length > 400 ? " (truncated)" : ""}`);
     print(`<pre class="t-pre">${lines.join("\n")}</pre>`);
   };

@@ -62,7 +62,7 @@ export class WM {
   setTitle(win, title) { win.title = title; win.titleEl.textContent = title; win.el.setAttribute("aria-label", title); this.onChange(); }
 
   focus(win) {
-    if (!win) return;
+    if (!win || !this.windows.includes(win)) return;
     if (win.minimized) { win.minimized = false; this.apply(win); }
     if (this.focused !== win) {
       this.focused?.el.classList.remove("active");
@@ -77,9 +77,10 @@ export class WM {
   }
 
   close(win) {
-    if (!win) return;
+    if (!win || !this.windows.includes(win)) return; // closed already
     try { win.onClose?.(); } catch (e) { console.error(e); }
     this.windows.splice(this.windows.indexOf(win), 1);
+    if (this._shown) this._shown = this._shown.filter((w) => w !== win);
     win.el.classList.add("closing");
     setTimeout(() => win.el.remove(), 130);
     if (this.focused === win) { this.focused = null; this.#focusTop(); }
@@ -87,7 +88,7 @@ export class WM {
   }
 
   minimize(win) {
-    if (!win) return;
+    if (!win || !this.windows.includes(win)) return;
     win.minimized = true;
     this.apply(win);
     if (this.focused === win) { win.el.classList.remove("active"); this.focused = null; this.#focusTop(); }
@@ -129,6 +130,10 @@ export class WM {
     win.el.classList.toggle("tiled", this.mobile || win.state !== "normal");
     win.el.classList.toggle("maximized", this.mobile || win.state === "max");
     Object.assign(win.el.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
+    // tell the app only when its size really changed (on mobile every tap re-applies all windows)
+    const size = g.w + "x" + g.h + (hidden ? "-hidden" : ""); // re-measure after being shown, too
+    if (win._size === size) return;
+    win._size = size;
     clearTimeout(win._rz);
     win._rz = setTimeout(() => win.onResize?.(), 200);
   }

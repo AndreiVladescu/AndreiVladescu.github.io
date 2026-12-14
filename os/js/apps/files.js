@@ -67,8 +67,7 @@ export function launchFiles(os, { path = DESKTOP } = {}) {
     list.replaceChildren(...entries.map((child) => {
       const k = kind(child);
       const item = h("div", { class: `fm-item k-${k}`, role: "option", tabindex: "-1", title: child.name,
-        ondblclick: () => open(child), onclick: (e) => { select(item); if (e.detail === 1 && matchMedia("(pointer: coarse)").matches) open(child); },
-        onkeydown: (e) => { if (e.key === "Enter") open(child); } },
+        ondblclick: () => open(child), onclick: (e) => { select(item); if (e.detail === 1 && matchMedia("(pointer: coarse)").matches) open(child); } }, // Enter: the list's handler
         h("div", { class: "fm-ic", html: k === "dir" || k === "locked" ? folderArt(view === "grid" ? 52 : 20, { locked: k === "locked", thumb: view === "grid" ? child.meta.project?.thumb : null }) : docArt(child.name, k, view === "grid" ? 48 : 20) },
           k === "locked" && view === "grid" ? h("span", { class: "stamp sm" }, "CONFIDENTIAL") : null),
         h("span", { class: "fm-name" }, child.name),

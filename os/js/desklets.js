@@ -245,9 +245,8 @@ async function ghSearch(kind, q) {
   try { sessionStorage.setItem(key, JSON.stringify(out)); } catch {}
   return out;
 }
-let summarySeq = 0;
 async function renderSummary(el, key, data) {
-  const seq = ++summarySeq;
+  const seq = el._seq = (el._seq || 0) + 1; // per view: two Contributions windows don't cancel each other
   const R = rangeOf(key);
   const inRange = (date) => date >= R.from && date <= R.to;
   const days = data.days.filter(([d]) => inRange(d));
@@ -262,13 +261,13 @@ async function renderSummary(el, key, data) {
     const evs = await cachedJSON(EVENTS.replace("per_page=40", "per_page=100"), "gh.events100", 10 * 60e3).catch(() => []);
     events = evs.filter((e) => inRange(e.created_at.slice(0, 10)) && !/Push|PullRequest$|Issues$|IssueComment/.test(e.type)).map(describe).filter(Boolean);
   } catch (e) {
-    if (seq !== summarySeq) return;
+    if (seq !== el._seq) return;
     el.replaceChildren(head, h("p", { class: "dk-dim" }, e.message === "limit"
       ? "GitHub's search allows only a few lookups a minute without signing in. Try this one again in a minute."
       : "Couldn't reach GitHub's search right now."));
     return;
   }
-  if (seq !== summarySeq) return;
+  if (seq !== el._seq) return;
   const blocks = [];
   // commits, grouped by repository
   const byRepo = new Map();

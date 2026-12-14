@@ -28,17 +28,21 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
   function current() {
     try { return iframe.contentWindow.location.href; } catch { return shown || iframe.src; }
   }
-  // Same-origin pages use their own history; for other sites (players, GitHub Pages) the
-  // window keeps a trail of the addresses it opened.
+  // Each window keeps its own trail of addresses. The frame's history.go() would walk the
+  // whole tab's history instead: it could leave the desktop or move another window.
   const trail = [], ahead = [];
+  let travelling = false;
   function hist(d) {
-    let same = false;
-    try { same = !!iframe.contentDocument; } catch {}
-    if (same && !shown) { try { iframe.contentWindow.history.go(d); return; } catch {} }
-    if (d < 0 && trail.length > 1) { ahead.push(trail.pop()); go(trail[trail.length - 1], false); }
-    else if (d > 0 && ahead.length) { go(ahead.pop(), false); }
+    if (d < 0 && trail.length > 1) { ahead.push(trail.pop()); travel(trail[trail.length - 1]); }
+    else if (d > 0 && ahead.length) { const u = ahead.pop(); trail.push(u); travel(u); }
   }
-  function reload() { try { iframe.contentWindow.location.reload(); } catch { iframe.src = iframe.src; } }
+  function travel(u) { travelling = true; go(u, false); }
+  // replace() swaps the page without adding to the tab's history (and works cross-origin)
+  function load(src) {
+    if (iframe.getAttribute("src")) { try { iframe.contentWindow.location.replace(src); return; } catch {} }
+    iframe.src = src;
+  }
+  function reload() { try { iframe.contentWindow.location.reload(); } catch { load(iframe.src); } }
 
   function go(input, record = true) {
     if (!input) return;
@@ -54,7 +58,7 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     const player = embeddable(target);
     if (player) {
       progress.classList.add("on");
-      iframe.src = player;
+      load(player);
       shown = target;
       remember(target, record);
       addr.value = target;
@@ -63,7 +67,7 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     }
     if (!sameOrigin(target) && /\.github\.io$/i.test(new URL(target).hostname)) {
       progress.classList.add("on");
-      iframe.src = shown = target;
+      load(shown = target);
       addr.value = target;
       remember(target, record);
       os.wm.setTitle(win, `Web — ${new URL(target).hostname}`);
@@ -75,9 +79,8 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
       return;
     }
     progress.classList.add("on");
-    iframe.src = target;
-    shown = null;
-    remember(target, record);
+    load(target);
+    shown = null; // the load handler records it, as it does for links followed inside the page
   }
   function remember(u, record) { if (record) { if (trail[trail.length - 1] !== u) trail.push(u); ahead.length = 0; } }
 
@@ -104,9 +107,12 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     progress.classList.remove("on");
     let doc;
     try { doc = iframe.contentDocument; } catch { doc = null; }
+    const moved = travelling;
+    travelling = false;
     if (!doc) { addr.value = shown || iframe.src; return; }
     shown = null;
     addr.value = iframe.contentWindow.location.href;
+    if (!moved) remember(addr.value, true);
     os.wm.setTitle(win, `Web — ${doc.title || iframe.contentWindow.location.pathname}`);
     // the mouse's side buttons over the page: this window's back and forward
     const side = (e) => {

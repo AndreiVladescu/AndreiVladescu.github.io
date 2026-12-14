@@ -87,8 +87,8 @@ export function view3d(os, { title, footer, zUp = false, github, confirm, confir
   const canvasBox = h("div", { class: "md3-canvas" });
   const tools = h("div", { class: "md3-tools" });
   const body = h("div", { class: "model3d" }, canvasBox, tools, status, h("div", { class: "md3-name" }, footer || title));
-  let cleanup = () => {}, resize = null;
-  const win = os.wm.open({ title, icon: ic, app: "model", body, onClose: () => cleanup(), onResize: () => resize?.() });
+  let cleanup = () => {}, resize = null, closed = false;
+  const win = os.wm.open({ title, icon: ic, app: "model", body, onClose: () => { closed = true; cleanup(); }, onResize: () => resize?.() });
   const say = (html) => { status.innerHTML = html; status.hidden = !html; };
 
   const start = () => run().catch((e) => {
@@ -107,6 +107,10 @@ export function view3d(os, { title, footer, zUp = false, github, confirm, confir
     const THREE = await import("three");
     const { OrbitControls } = await import("three/addons/OrbitControls.js");
     const object = await load(THREE, say);
+    if (closed) { // the window went away while this was loading
+      object.traverse((o) => { o.geometry?.dispose(); [].concat(o.material || []).forEach((m) => m.dispose()); });
+      return;
+    }
     say("");
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
