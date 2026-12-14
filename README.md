@@ -1,8 +1,8 @@
 # andreivladescu.github.io
 
-My site, as a Hyprland-style Linux desktop that runs in the browser.
+My site, as a Cinnamon-style Linux desktop that runs in the browser.
 
-- `/` is the desktop (`index.html`, `os/`). It opens the classic page in a browser window, shows the projects as folders with their real repository files, and has a terminal, a 3D viewer for STL/STEP, a KiCad viewer (KiCanvas), a real Linux 6.8 kernel (v86, started with `boot` in the terminal) and an AI assistant (Qwen3-0.6B via WebLLM, running on the visitor's GPU).
+- `/` is the desktop (`index.html`, `os/`). It opens the classic page in a browser window, shows the projects as folders with their real repository files, and has a terminal, a 3D viewer for STL/STEP, a KiCad viewer (KiCanvas) with a 3D board view generated from the `.kicad_pcb`, a real Linux 6.8 kernel (v86, started with `boot` in the terminal) and an AI assistant (Qwen3-0.6B via WebLLM, running on the visitor's GPU).
 - `/classic/` is the plain portfolio page (`classic/index.html`, Jekyll layout in `_layouts/`).
 
 ## Updating the projects

@@ -5,31 +5,29 @@ import { HOME, CONFIDENTIAL, resolve, pathStr, kind, nodeAt } from "../vfs.js";
 import { fetchText } from "./viewers.js";
 
 const T0 = performance.now();
+const HOST = "workbench";
 const LOGO = [
-  "        ▄▄▄▄▄▄▄        ",
-  "    ▄█▀▀       ▀▀█▄    ",
-  "  ▄█▀   ▄▄▄▄▄▄▄   ▀█▄  ",
-  " ██   ▄█▀     ▀█▄   ██ ",
-  "██   ██  ▀▄ ▄▀  ██   ██",
-  "██   ██    █    ██   ██",
-  " ██   ▀█▄     ▄█▀   ██ ",
-  "  ▀█▄   ▀▀▀▀▀▀▀   ▄█▀  ",
-  "    ▀█▄▄       ▄▄█▀    ",
-  "        ▀▀▀▀▀▀▀        ",
+  ["c1", "        .--."],
+  ["c1", "       |o_o |"],
+  ["c1", "       |:_/ |"],
+  ["c1", "      //   \\ \\"],
+  ["c1", "     (|     | )"],
+  ["c3", "    /'\\_   _/`\\"],
+  ["c3", "    \\___)=(___/"],
 ];
 
-export function launchTerminal(os, { cwd = HOME, run, focus = true } = {}) {
+export function launchTerminal(os, { cwd = HOME, run, focus = true, size, pos } = {}) {
   let cwdParts = [...cwd];
   const history = JSON.parse(sessionStorage.getItem("term.history") || "[]");
   let hIdx = history.length;
-  let busy = false;
+  let busy = false, failed = false;
 
   const out = h("div", { class: "t-out", role: "log", "aria-live": "polite" });
   const promptEl = h("span", { class: "t-prompt" });
   const input = h("input", { class: "t-in", spellcheck: "false", autocomplete: "off", autocapitalize: "off", "aria-label": "Command" });
   const line = h("div", { class: "t-line" }, promptEl, input);
   const term = h("div", { class: "term", onclick: (e) => { if (!getSelection().toString() && !e.target.closest("a,button")) input.focus(); } }, out, line);
-  const win = os.wm.open({ title: "Terminal — zsh", icon: "terminal", app: "terminal", body: term });
+  const win = os.wm.open({ title: `guest@${HOST}: ~`, icon: "terminal", app: "terminal", body: term, size, pos });
 
   const print = (htmlOrNode, cls = "") => {
     const el = typeof htmlOrNode === "string" ? h("div", { class: "t-row " + cls, html: htmlOrNode }) : htmlOrNode;
@@ -38,15 +36,13 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true } = {}) {
     return el;
   };
   const text = (s, cls = "") => print(esc(s), cls);
-  const err = (s) => print(esc(s), "t-err");
+  const err = (s) => { failed = true; return print(esc(s), "t-err"); };
 
   function prompt() {
     const p = pathStr(cwdParts);
     const node = nodeAt(os.fs, cwdParts);
-    const proj = findProject(cwdParts);
-    promptEl.innerHTML = `<span class="pc-user">guest</span><span class="pc-dim">@</span><span class="pc-host">vlados</span> ` +
-      `<span class="pc-path">${esc(p)}</span>${proj?.repo ? ` <span class="pc-git"> ${esc(proj.branch || "main")}</span>` : ""} <span class="pc-arrow">❯</span>&nbsp;`;
-    if (node) os.wm.setTitle(win, `Terminal — ${p}`);
+    promptEl.innerHTML = `<span class="pc-path">${esc(p.split("/").pop() || "/")}</span> <span class="${failed ? "pc-bad" : "pc-ok"}">%</span>&nbsp;`;
+    if (node) os.wm.setTitle(win, `guest@${HOST}: ${p}`);
   }
   const findProject = (parts) => {
     for (let i = parts.length; i > 0; i--) { const n = nodeAt(os.fs, parts.slice(0, i)); if (n?.meta?.project) return n.meta.project; }
@@ -70,13 +66,13 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true } = {}) {
   C.help = () => {
     text("Commands:");
     for (const [k, v] of Object.entries(help)) if (v) print(`  <span class="t-k">${esc(k.padEnd(10))}</span> ${esc(v)}`);
-    text("Keys: Tab completes, ↑/↓ history, Ctrl+L clears. Window keys: Alt+Enter terminal, Alt+Space launcher, Alt+Q close.", "t-dim");
+    text("Keys: Tab completes, ↑/↓ history, Ctrl+L clears. Ctrl+Alt+T opens another terminal.", "t-dim");
   };
   C.clear = () => out.replaceChildren();
   C.pwd = () => text(pathStr(cwdParts, false));
   C.whoami = () => text("guest");
-  C.hostname = () => text("vlados");
-  C.uname = (a) => text(a.includes("-a") ? `VladOS vlados 6.8.12-web #1 SMP PREEMPT_DYNAMIC ${navigator.platform || "web"} JavaScript/ES2024` : "VladOS");
+  C.hostname = () => text(HOST);
+  C.uname = (a) => text(a.includes("-a") ? `Linux ${HOST} 6.8.12-web #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux (simulated; type boot for a real kernel)` : "Linux");
   C.date = () => text(new Date().toString());
   C.uptime = () => text(`up ${fmtDur(performance.now() - T0)}, 1 user, load average: 0.0${(Math.random() * 9) | 0}, 0.04, 0.01`);
   C.echo = (a) => text(a.join(" "));
@@ -226,26 +222,30 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true } = {}) {
   C.boot = C.qemu = C.v86 = C.linux = () => { text("Starting a real Linux kernel in a new window…", "t-dim"); os.openApp("linux"); };
   C.neofetch = C.fastfetch = async () => {
     const gpu = await gpuName();
+    const user = `guest@${HOST}`;
     const info = [
-      ["", `<span class="pc-user">guest</span>@<span class="pc-host">vlados</span>`],
-      ["", '<span class="t-dim">────────────────────</span>'],
-      ["OS", "VladOS (web) x86_64"],
+      ["", `<span class="ff-k">guest</span>@<span class="ff-k">${HOST}</span>`],
+      ["", "-".repeat(user.length)],
+      ["OS", "Linux (in your browser) x86_64"],
       ["Host", esc(location.host || "localhost")],
-      ["Kernel", "6.8.12-web · real one: <span class=\"t-k\">boot</span>"],
+      ["Kernel", "6.8.12-web (a real one: <span class=\"ff-k\">boot</span>)"],
       ["Uptime", fmtDur(performance.now() - T0)],
       ["Packages", `${os.data.projects.length} (projects), ${os.data.stats.public_repos_own} (public repos)`],
       ["Shell", "zsh-ish 1.0"],
-      ["WM", "Hyprland-style (tiling)"],
-      ["Terminal", "web-term"],
+      ["Resolution", `${screen.width}x${screen.height}`],
+      ["DE", "Cinnamon-style (web)"],
+      ["WM", "Muffin-style"],
+      ["Terminal", "web-terminal"],
       ["CPU", `${navigator.hardwareConcurrency || "?"} threads`],
       ["GPU", esc(gpu)],
       ["Memory", navigator.deviceMemory ? `≥ ${navigator.deviceMemory} GiB` : "hidden by your browser"],
-      ["Owner", `${esc(os.profile.name)} · ${esc(os.profile.tagline)}`],
     ];
-    const colors = ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#cba6f7", "#94e2d5", "#bac2de"]
-      .map((c) => `<span style="background:${c}">   </span>`).join("");
-    print(`<div class="ff"><pre class="ff-logo">${LOGO.join("\n")}</pre><div class="ff-info">${info
-      .map(([k, v]) => (k ? `<div><span class="ff-k">${k}</span>: ${v}</div>` : `<div>${v}</div>`)).join("")}<div class="ff-colors">${colors}</div></div></div>`);
+    const pal = ["#000000", "#aa0000", "#00aa00", "#aa5500", "#0000aa", "#aa00aa", "#00aaaa", "#aaaaaa",
+      "#555555", "#ff5555", "#55ff55", "#ffff55", "#5555ff", "#ff55ff", "#55ffff", "#ffffff"];
+    const row = (cs) => `<div>${cs.map((c) => `<span style="background:${c}">   </span>`).join("")}</div>`;
+    const logo = LOGO.map(([c, l]) => `<span class="ff-${c}">${esc(l)}</span>`).join("\n");
+    print(`<div class="ff"><pre class="ff-logo">${logo}</pre><div class="ff-info">${info
+      .map(([k, v]) => (k ? `<div><span class="ff-k">${k}</span>: ${v}</div>` : `<div>${v}</div>`)).join("")}<div class="ff-colors">${row(pal.slice(0, 8))}${row(pal.slice(8))}</div></div></div>`);
   };
 
   // ── input handling ──
@@ -261,9 +261,10 @@ export function launchTerminal(os, { cwd = HOME, run, focus = true } = {}) {
       const [name, ...rest] = args;
       if (!name) continue;
       const fn = C[name];
-      if (!fn) { err(`zsh: command not found: ${name}`); if (name.length > 2) text("Type help for the list of commands, or ask the assistant.", "t-dim"); continue; }
+      failed = false;
+      if (!fn) { failed = true; err(`zsh: command not found: ${name}`); if (name.length > 2) text("Type help for the list of commands, or ask the assistant.", "t-dim"); continue; }
       busy = true;
-      try { await fn(rest); } catch (e) { err(String(e.message || e)); }
+      try { await fn(rest); } catch (e) { failed = true; err(String(e.message || e)); }
       busy = false;
     }
     prompt();

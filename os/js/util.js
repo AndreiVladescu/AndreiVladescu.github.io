@@ -84,7 +84,10 @@ const P = {
   mem: '<rect x="3.5" y="7.5" width="17" height="9" rx="1.5"/><path d="M7 7.5v9M11 7.5v9M15 7.5v9M6 16.5v2M18 16.5v2"/>',
   battery: '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 10.5v3"/>',
   close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>',
-  max: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  max: '<rect x="6" y="6" width="12" height="12"/>',
+  min: '<path d="M6 12.5h12"/>',
+  desktop: '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>',
+  logout: '<path d="M14 4.5H6.5v15H14M10 12h10M16.5 8.5 20 12l-3.5 3.5"/>',
   float: '<rect x="3.5" y="8" width="12" height="12" rx="2"/><path d="M8.5 8V5.5a1.5 1.5 0 0 1 1.5-1.5h8.5A1.5 1.5 0 0 1 20 5.5V14a1.5 1.5 0 0 1-1.5 1.5H15.5"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   fwd: '<path d="M5 12h14M13 6l6 6-6 6"/>',
@@ -236,4 +239,39 @@ export function markdown(src, resolveUrl = (u) => safeUrl(u)) {
   }
   flush();
   return sanitize(out.join("\n"), resolveUrl);
+}
+
+// ── Mint-Y-style artwork (folders, documents) and the 0x mark ─────────────────
+export const LOGO_0X = (size = 20) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#141414"/>` +
+  `<ellipse cx="33" cy="51" rx="14" ry="21" fill="none" stroke="#e0352f" stroke-width="9"/><path d="m27 63 12-24" stroke="#e0352f" stroke-width="6" stroke-linecap="round"/>` +
+  `<path d="m59 39 23 28M82 39 59 67" stroke="#e0352f" stroke-width="9" stroke-linecap="round"/></svg>`;
+
+export function folderArt(size = 48, { locked = false } = {}) {
+  return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` +
+    `<path d="M4 9.5A1.5 1.5 0 0 1 5.5 8h12.3l3.4 3.5h21.3a1.5 1.5 0 0 1 1.5 1.5v26.5a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#d9a243"/>` +
+    `<rect x="7" y="13" width="34" height="9" rx="1" fill="#f3f1ec"/>` +
+    `<path d="M4 17.5h40v22a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#f6c25e"/>` +
+    `<path d="M4 17.5h40v2.2H4z" fill="#f9d488"/>` +
+    (locked ? `<circle cx="36" cy="34" r="8" fill="#3a3a3a"/><rect x="32.2" y="33" width="7.6" height="5.6" rx="1" fill="#e8e8e8"/><path d="M33.8 33v-1.6a2.2 2.2 0 0 1 4.4 0V33" fill="none" stroke="#e8e8e8" stroke-width="1.4"/>` : "") +
+    `</svg>`;
+}
+
+const DOC = {
+  md: ["#5f86b3"], text: ["#8a8a8a"], code: ["#4a87c7"], image: ["#c47f2c"], model: ["#2f9686"],
+  kicad: ["#3d8c48"], pdf: ["#c64640"], url: ["#4a87c7"], binary: ["#7a7a7a"],
+};
+export function docArt(name, kind, size = 48) {
+  const [color] = DOC[kind] || DOC.binary;
+  let ext = name.lastIndexOf(".") > 0 ? name.split(".").pop() : "";
+  ext = { kicad_pcb: "PCB", kicad_sch: "SCH", kicad_pro: "PRO", markdown: "MD" }[ext.toLowerCase()] || ext;
+  ext = ext.length <= 4 ? ext.toUpperCase() : "";
+  const lines = kind === "image"
+    ? `<rect x="15" y="15" width="18" height="12" rx="1" fill="#d9d9d9"/><path d="m15 27 6-6 4 4 3-2 5 4z" fill="#a9a9a9"/>`
+    : `<path d="M15 16h14M15 20h18M15 24h18M15 28h12" stroke="#c9c9c9" stroke-width="1.6"/>`;
+  return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` +
+    `<path d="M10 4h19l10 10v29a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="#f4f4f4"/>` +
+    `<path d="M29 4v9a1 1 0 0 0 1 1h9z" fill="#cfcfcf"/>${lines}` +
+    (ext ? `<rect x="9" y="32" width="${Math.max(16, 7 + ext.length * 5.4)}" height="9" rx="1.5" fill="${color}"/>` +
+    `<text x="${9 + Math.max(16, 7 + ext.length * 5.4) / 2}" y="39" font-family="DejaVu Sans,Verdana,sans-serif" font-size="6.6" font-weight="700" fill="#fff" text-anchor="middle">${esc(ext)}</text>` : "") + `</svg>`;
 }

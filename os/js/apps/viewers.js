@@ -108,7 +108,7 @@ export function openInfo(os, node, parts, note) {
     m.repo ? h("div", { class: "vw-info-btns" },
       h("a", { class: "btn primary", href: blobUrl(m), target: "_blank", rel: "noopener" }, "Open on GitHub"),
       h("a", { class: "btn", href: rawUrl(m), target: "_blank", rel: "noopener" }, "Raw file")) : null);
-  return os.wm.open({ title: node.name, icon: "file", app: "info", body, floating: true, size: { w: 420, h: 330 } });
+  return os.wm.open({ title: node.name, icon: "file", app: "info", body, dialog: true, size: { w: 420, h: 330 } });
 }
 
 export function openLocked(os) {
@@ -132,7 +132,7 @@ export function openLocked(os) {
     h("div", { class: "lk-btns" },
       mail ? h("a", { class: "btn primary", href: mail.url }, "Ask Andrei") : null,
       li ? h("a", { class: "btn", href: li.url, target: "_blank", rel: "noopener" }, "LinkedIn") : null));
-  const win = os.wm.open({ title: "non-released-stuff — Permission denied", icon: "lock", app: "locked", body: card, floating: true, size: { w: 440, h: 470 } });
+  const win = os.wm.open({ title: "non-released-stuff — Permission denied", icon: "lock", app: "locked", body: card, dialog: true, size: { w: 440, h: 470 } });
   setTimeout(() => pass.focus(), 50);
   return win;
 }

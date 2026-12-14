@@ -17,6 +17,35 @@ const SUGGEST = [
 
 let engine = null, loading = null, instance = null;
 
+// ── model cache policy ──
+// WebLLM keeps the weights in the Cache API ("webllm/…" caches). Unless the
+// visitor ticks "Keep the model on this device", they're deleted when the
+// assistant is closed, and any leftovers are deleted on the next visit.
+const KEEP = "ai.keep";
+const keepOn = () => localStorage.getItem(KEEP) === "1";
+async function cacheNames() {
+  try { return (await caches.keys()).filter((n) => /webllm/i.test(n)); } catch { return []; }
+}
+export async function modelCached() {
+  for (const n of await cacheNames()) {
+    try { if ((await (await caches.open(n)).keys()).some((r) => /params_shard|\.bin/.test(r.url))) return true; } catch {}
+  }
+  return false;
+}
+export async function purgeModel() {
+  const names = await cacheNames();
+  await Promise.all(names.map((n) => caches.delete(n)));
+  return names.length > 0;
+}
+/** Called once when the desktop starts. */
+export async function assistantStartup(os) {
+  if (keepOn()) { navigator.storage?.persist?.().catch(() => {}); return; }
+  // A model downloaded in an earlier visit (another tab/session) and not kept: remove it.
+  if (!sessionStorage.getItem("ai.session") && (await purgeModel())) {
+    os.notify("Assistant model removed", "The AI model from your last visit was deleted from this device. Tick “Keep the model” next time to keep it.", "info", 6000);
+  }
+}
+
 export function launchAssistant(os, { question } = {}) {
   if (instance) { os.wm.focus(instance.win); if (question) instance.ask(question); return instance.win; }
   const history = [];
@@ -29,10 +58,42 @@ export function launchAssistant(os, { question } = {}) {
   const head = h("div", { class: "ai-head" },
     h("span", { class: "ai-logo", html: icon("spark", 18) }),
     h("div", {}, h("b", {}, "Ask about Andrei"), h("small", {}, "Qwen3-0.6B · runs in your browser")), chip);
+  const keepBox = h("input", { type: "checkbox", checked: keepOn() || null, onchange: async () => {
+    localStorage.setItem(KEEP, keepBox.checked ? "1" : "0");
+    if (keepBox.checked) {
+      const ok = await navigator.storage?.persist?.().catch(() => false);
+      os.notify("Model will be kept", ok ? "It stays on this device and loads automatically next time." : "It stays on this device (your browser may still clear it if space runs low).", "info");
+    }
+    refreshFoot();
+  } });
+  const forget = h("button", { class: "ai-forget", hidden: true, onclick: async () => {
+    try { await engine?.unload?.(); } catch {}
+    engine = null; loading = null; os.setAIStatus?.("off"); setChip();
+    await purgeModel();
+    localStorage.setItem(KEEP, "0"); keepBox.checked = false;
+    refreshFoot();
+    os.notify("Model deleted", "The assistant's model was removed from this device.", "info");
+  } }, "Forget the model now");
+  const usage = h("span", {});
+  async function refreshFoot() {
+    const cached = await modelCached();
+    forget.hidden = !cached;
+    const est = await navigator.storage?.estimate?.().catch(() => null);
+    usage.textContent = cached && est?.usage > 5e6 ? ` · this site uses ${Math.round(est.usage / 1048576)} MB here` : "";
+  }
   const body = h("div", { class: "assistant" }, head, msgs,
     h("form", { class: "ai-form", onsubmit: (e) => { e.preventDefault(); send(); } }, ta, sendBtn),
-    h("div", { class: "ai-foot" }, "Your questions stay on your device. It only knows public info from this site and can be wrong."));
-  const win = os.wm.open({ title: "Assistant", icon: "spark", app: "assistant", body, onClose: () => { instance = null; engine?.interruptGenerate?.(); } });
+    h("div", { class: "ai-foot" },
+      h("span", {}, "Runs on your device; only knows public info and can be wrong.", usage),
+      h("span", { style: "display:flex;gap:12px;align-items:center" }, h("label", { class: "ai-keep" }, keepBox, "Keep the model on this device"), forget)));
+  const win = os.wm.open({ title: "Assistant", icon: "spark", app: "assistant", body, onClose: async () => {
+    instance = null;
+    try { engine?.interruptGenerate?.(); await engine?.unload?.(); } catch {}
+    const had = !!engine;
+    engine = null; loading = null; os.setAIStatus?.("off");
+    if (!keepOn() && (await purgeModel()) && had) os.notify("Assistant closed", "Its model was deleted from this device, as you didn't choose to keep it.", "info");
+  } });
+  refreshFoot();
 
   const setChip = () => {
     chip.className = "ai-chip " + (engine ? "ready" : loading ? "busy" : "off");
@@ -98,7 +159,7 @@ export function launchAssistant(os, { question } = {}) {
   }
 
   function offerLoad(q, chunks) {
-    const el = bubble("bot", "<p>To answer in my own words I need to download the model once (<b>about 350 MB</b>, cached by your browser afterwards). It runs on your GPU; nothing you type is sent anywhere.</p>");
+    const el = bubble("bot", "<p>To answer in my own words I need to download a small language model (<b>about 350 MB</b>). It runs on your GPU; nothing you type is sent anywhere. It's deleted when you close this window, unless you tick <i>Keep the model on this device</i> below.</p>");
     const btns = h("div", { class: "ai-load" },
       h("button", { class: "btn primary", onclick: async () => { btns.remove(); await load(el); if (engine) llmAnswer(q, chunks); } }, "Download & run the model"),
       h("button", { class: "btn", onclick: () => { btns.remove(); searchAnswer(q, chunks, "Here's what the site says:"); } }, "Just search the site"));
@@ -127,9 +188,11 @@ export function launchAssistant(os, { question } = {}) {
         setChip();
       }
       engine = await loading;
+      sessionStorage.setItem("ai.session", "1");
       os.setAIStatus?.("ready");
+      refreshFoot();
       bar.remove(); label.remove();
-      os.notify("Assistant ready", "Qwen3-0.6B is loaded and running on your GPU.", "spark");
+      os.notify("Assistant ready", "Qwen3-0.6B is loaded and running on your GPU.", "spark", 3000);
     } catch (e) {
       console.error(e);
       loading = null;
@@ -180,6 +243,10 @@ export function launchAssistant(os, { question } = {}) {
 
   intro();
   instance = { win, ask };
+  // A kept model loads straight from the cache, no prompt needed.
+  if (!engine && !loading && navigator.gpu && keepOn()) {
+    modelCached().then((c) => { if (c && !engine && !loading) load(bubble("bot", "<p>Loading the model saved on this device…</p>")); });
+  }
   if (question) ask(question);
   setTimeout(() => ta.focus(), 50);
   win.focusInput = () => ta.focus();

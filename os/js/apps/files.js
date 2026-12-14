@@ -1,6 +1,6 @@
 // File manager.
-import { h, icon, fmtSize } from "../util.js";
-import { HOME, DESKTOP, CONFIDENTIAL, nodeAt, pathStr, kind, KIND_ICON } from "../vfs.js";
+import { h, icon, fmtSize, folderArt, docArt } from "../util.js";
+import { HOME, DESKTOP, CONFIDENTIAL, nodeAt, pathStr, kind } from "../vfs.js";
 
 const PLACES = [
   ["Home", HOME, "home"],
@@ -19,9 +19,10 @@ export function launchFiles(os, { path = DESKTOP } = {}) {
   const list = h("div", { class: "fm-list", role: "listbox", tabindex: "0", "aria-label": "Files" });
   const status = h("div", { class: "fm-status" });
   const side = h("nav", { class: "fm-side", "aria-label": "Places" },
+    h("div", { class: "fm-side-h" }, "My Computer"),
     ...PLACES.map(([label, p, ic]) => h("button", { class: "fm-place", "data-path": p.join("/"), onclick: () => go(p) },
       h("span", { html: icon(ic, 15) }), label)),
-    h("div", { class: "fm-side-sep" }),
+    h("div", { class: "fm-side-h" }, "Bookmarks"),
     h("button", { class: "fm-place fm-locked", onclick: () => os.openPath([...DESKTOP, CONFIDENTIAL]) },
       h("span", { html: icon("lock", 15) }), CONFIDENTIAL));
   const viewBtn = h("button", { class: "br-btn", title: "Toggle list / grid", "aria-label": "Toggle list or grid view",
@@ -48,25 +49,25 @@ export function launchFiles(os, { path = DESKTOP } = {}) {
 
   function render() {
     const node = nodeAt(os.fs, cwd);
-    os.wm.setTitle(win, `Files — ${pathStr(cwd)}`);
+    os.wm.setTitle(win, cwd.length ? cwd[cwd.length - 1] : "File System");
     side.querySelectorAll(".fm-place").forEach((b) => b.classList.toggle("on", b.dataset.path === cwd.join("/")));
-    crumbs.replaceChildren(...cwd.flatMap((name, i) => [
-      i ? h("span", { class: "fm-sep" }, "/") : h("span", { class: "fm-sep" }, "/"),
-      h("button", { class: "fm-crumb", onclick: () => go(cwd.slice(0, i + 1)) }, name),
-    ]));
+    const start = cwd.length >= HOME.length && HOME.every((x, i) => cwd[i] === x) ? HOME.length - 1 : 0;
+    crumbs.replaceChildren(...cwd.slice(start).map((name, j) => {
+      const i = j + start;
+      const isHome = i === HOME.length - 1 && start;
+      return h("button", { class: "fm-crumb" + (i === cwd.length - 1 ? " on" : ""), onclick: () => go(cwd.slice(0, i + 1)) },
+        isHome ? h("span", { html: icon("home", 14) }) : null, isHome ? "andrei" : name);
+    }));
     const entries = [...node.children.values()].sort((a, b) =>
       (b.type === "dir") - (a.type === "dir") || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
     list.className = `fm-list ${view}`;
     list.replaceChildren(...entries.map((child) => {
       const k = kind(child);
-      const thumb = child.type === "dir" && child.meta.project?.thumb;
       const item = h("div", { class: `fm-item k-${k}`, role: "option", tabindex: "-1", title: child.name,
         ondblclick: () => open(child), onclick: (e) => { select(item); if (e.detail === 1 && matchMedia("(pointer: coarse)").matches) open(child); },
         onkeydown: (e) => { if (e.key === "Enter") open(child); } },
-        h("div", { class: "fm-ic" },
-          thumb ? h("img", { class: "fm-thumb", src: thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
-          h("span", { html: icon(KIND_ICON[k], view === "grid" ? 40 : 18) }),
-          k === "locked" ? h("span", { class: "stamp sm" }, "CONFIDENTIAL") : null),
+        h("div", { class: "fm-ic", html: k === "dir" || k === "locked" ? folderArt(view === "grid" ? 48 : 20, { locked: k === "locked" }) : docArt(child.name, k, view === "grid" ? 48 : 20) },
+          k === "locked" && view === "grid" ? h("span", { class: "stamp sm" }, "CONFIDENTIAL") : null),
         h("span", { class: "fm-name" }, child.name),
         view === "list" ? h("span", { class: "fm-size" }, child.type === "dir" ? (k === "locked" ? "locked" : `${child.children.size} items`) : fmtSize(child.size)) : null);
       item._node = child;

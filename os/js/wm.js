@@ -1,252 +1,229 @@
-// Hyprland-style window manager: dwindle tiling, floating, fullscreen, 5 workspaces.
+// Stacking window manager in the style of Cinnamon/Muffin: floating windows,
+// minimise to the panel, maximise, snap to the left/right half by dragging to
+// a screen edge, resize from any edge or corner.
 import { h, icon } from "./util.js";
 
-const GAP_OUT = 14;
-const GAP_IN = 10;
 const MOBILE = 760;
+const MIN_W = 280, MIN_H = 170;
+const SIZES = {
+  browser: { w: 1180, h: 800 }, files: { w: 900, h: 560 }, terminal: { w: 760, h: 470 }, assistant: { w: 470, h: 650 },
+  viewer: { w: 860, h: 640 }, kicad: { w: 1100, h: 720 }, model: { w: 940, h: 660 }, linux: { w: 840, h: 540 },
+};
 let nextId = 1;
 
 export class WM {
-  constructor(layer, { reserved = () => 0, onChange = () => {} } = {}) {
+  constructor(layer, { onChange = () => {}, leftReserve = () => 0 } = {}) {
     this.layer = layer;
-    this.reserved = reserved; // px kept free on the left for desktop icons
     this.onChange = onChange;
-    this.ws = Array.from({ length: 5 }, () => ({ wins: [], ratio: 0.6 }));
-    this.cur = 0;
+    this.leftReserve = leftReserve; // keep new windows clear of the desktop icons
+    this.windows = [];              // stacking order: last = top
     this.focused = null;
     this.z = 10;
-    new ResizeObserver(() => this.layout()).observe(layer);
+    this.preview = h("div", { class: "snap-preview", hidden: true });
+    layer.append(this.preview);
+    new ResizeObserver(() => this.windows.forEach((w) => this.apply(w))).observe(layer);
   }
 
   get mobile() { return this.layer.clientWidth < MOBILE; }
-  get windows() { return this.ws.flatMap((w) => w.wins); }
-  get current() { return this.ws[this.cur].wins; }
+  get W() { return this.layer.clientWidth; }
+  get H() { return this.layer.clientHeight; }
 
-  /** Open a window. body: element; returns the window object. */
-  open({ title, icon: ic = "file", app = "", body, floating = false, size, onClose, onResize, ws = this.cur }) {
-    const win = {
-      id: nextId++, title, app, floating, fullscreen: false, ws, onClose, onResize,
-      rect: null, size: size || { w: 640, h: 440 },
-    };
+  open({ title, icon: ic = "file", app = "", body, size, pos, maximized = false, onClose, onResize, dialog = false }) {
+    const win = { id: nextId++, title, icon: ic, app, onClose, onResize, dialog, minimized: false,
+      state: maximized ? "max" : "normal", rect: null };
     const btn = (name, label, fn) =>
-      h("button", { class: `wb wb-${name}`, "aria-label": label, title: label, html: icon(name, 13),
+      h("button", { class: `wb wb-${name}`, "aria-label": label, title: label, html: icon(name, 14),
         onclick: (e) => { e.stopPropagation(); fn(); } });
     win.titleEl = h("span", { class: "win-title" }, title);
     win.bar = h("header", { class: "win-bar" },
-      h("span", { class: "win-ic", html: icon(ic, 14) }), win.titleEl,
+      h("span", { class: "win-ic", html: icon(ic, 15) }), win.titleEl,
       h("div", { class: "win-btns" },
-        btn("float", "Toggle floating (Mod+V)", () => this.toggleFloat(win)),
-        btn("max", "Fullscreen (Mod+F)", () => this.toggleFullscreen(win)),
-        btn("close", "Close (Mod+Q)", () => this.close(win))));
+        dialog ? null : btn("min", "Minimise", () => this.minimize(win)),
+        dialog ? null : btn("max", "Maximise", () => this.toggleMax(win)),
+        btn("close", "Close", () => this.close(win))));
     win.body = h("div", { class: "win-body" }, body);
-    win.el = h("section", { class: "win opening", role: "dialog", "aria-label": title, "data-app": app },
-      win.bar, win.body, h("div", { class: "win-resize", "aria-hidden": "true" }));
+    const handles = ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((d) => h("div", { class: `rz rz-${d}`, "data-dir": d }));
+    win.el = h("section", { class: "win opening", role: "dialog", "aria-label": title, "data-app": app }, win.bar, win.body, ...handles);
     win.el.addEventListener("animationend", () => win.el.classList.remove("opening"), { once: true });
     win.el.addEventListener("pointerdown", () => this.focus(win), true);
     win.el.addEventListener("focusin", () => this.focus(win));
-    this.#dragging(win);
+    win.bar.addEventListener("dblclick", (e) => { if (!e.target.closest("button") && !dialog) this.toggleMax(win); });
+    win.bar.addEventListener("pointerdown", (e) => this.#drag(win, e));
+    handles.forEach((hd) => hd.addEventListener("pointerdown", (e) => this.#resize(win, e, hd.dataset.dir)));
+
+    win.rect = this.#place(size || SIZES[app] || { w: 720, h: 480 }, pos);
     this.layer.append(win.el);
-    this.ws[ws].wins.push(win);
-    if (ws !== this.cur) this.switchTo(ws);
+    this.windows.push(win);
+    this.apply(win);
     this.focus(win);
-    this.layout();
     return win;
   }
 
   setTitle(win, title) { win.title = title; win.titleEl.textContent = title; win.el.setAttribute("aria-label", title); this.onChange(); }
 
   focus(win) {
-    if (!win || this.focused === win) return;
-    this.focused?.el.classList.remove("active");
-    this.focused = win;
-    win.el.classList.add("active");
-    win.el.style.zIndex = win.floating || win.fullscreen ? 1000 + ++this.z : ++this.z;
-    if (this.mobile) this.layout();
+    if (!win) return;
+    if (win.minimized) { win.minimized = false; this.apply(win); }
+    if (this.focused !== win) {
+      this.focused?.el.classList.remove("active");
+      this.focused = win;
+      win.el.classList.add("active");
+    }
+    win.el.style.zIndex = ++this.z;
+    this.windows.splice(this.windows.indexOf(win), 1);
+    this.windows.push(win);
+    if (this.mobile) this.windows.forEach((w) => this.apply(w));
     this.onChange();
   }
 
   close(win) {
     if (!win) return;
     try { win.onClose?.(); } catch (e) { console.error(e); }
-    const list = this.ws[win.ws].wins;
-    list.splice(list.indexOf(win), 1);
+    this.windows.splice(this.windows.indexOf(win), 1);
     win.el.classList.add("closing");
-    setTimeout(() => win.el.remove(), 160);
-    if (this.focused === win) {
-      this.focused = null;
-      const next = this.current[this.current.length - 1];
-      if (next) this.focus(next);
-    }
-    this.layout();
+    setTimeout(() => win.el.remove(), 130);
+    if (this.focused === win) { this.focused = null; this.#focusTop(); }
     this.onChange();
   }
 
-  toggleFloat(win) {
+  minimize(win) {
     if (!win) return;
-    win.floating = !win.floating;
-    win.fullscreen = false;
-    if (win.floating && !win.rect) win.rect = this.#centered(win.size);
-    win.el.style.zIndex = win.floating ? 1000 + ++this.z : ++this.z;
-    this.layout();
+    win.minimized = true;
+    this.apply(win);
+    if (this.focused === win) { win.el.classList.remove("active"); this.focused = null; this.#focusTop(); }
+    this.onChange();
   }
 
-  toggleFullscreen(win) {
-    if (!win) return;
-    win.fullscreen = !win.fullscreen;
-    win.el.style.zIndex = win.fullscreen ? 5000 : win.floating ? 1000 + ++this.z : ++this.z;
-    this.layout();
+  /** Panel button: minimise the focused window, otherwise bring it up. */
+  toggleFromPanel(win) {
+    if (this.focused === win && !win.minimized) this.minimize(win);
+    else this.focus(win);
   }
 
-  switchTo(n) {
-    if (n === this.cur || n < 0 || n >= this.ws.length) return;
-    const dir = n > this.cur ? 1 : -1;
-    this.layer.style.setProperty("--ws-dir", dir);
-    this.cur = n;
-    this.focused?.el.classList.remove("active");
-    this.focused = null;
-    const top = this.current[this.current.length - 1];
+  toggleMax(win) { if (win) { win.state = win.state === "max" ? "normal" : "max"; this.apply(win); } }
+  snap(win, side) { if (win) { win.state = win.state === side ? "normal" : side; this.apply(win); } }
+  showDesktop() {
+    const anyVisible = this.windows.some((w) => !w.minimized);
+    if (anyVisible) { this._shown = this.windows.filter((w) => !w.minimized); this._shown.forEach((w) => this.minimize(w)); }
+    else (this._shown || []).forEach((w) => this.focus(w));
+  }
+
+  #focusTop() {
+    const top = [...this.windows].reverse().find((w) => !w.minimized);
     if (top) this.focus(top);
-    this.layout(true);
-    this.onChange();
   }
 
-  moveTo(win, n) {
-    if (!win || n === win.ws) return;
-    const from = this.ws[win.ws].wins;
-    from.splice(from.indexOf(win), 1);
-    win.ws = n;
-    this.ws[n].wins.push(win);
-    if (this.focused === win) this.focused = null;
-    this.layout();
-    this.onChange();
+  geometry(win) {
+    const W = this.W, H = this.H;
+    if (this.mobile || win.state === "max") return { x: 0, y: 0, w: W, h: H };
+    if (win.state === "left") return { x: 0, y: 0, w: Math.round(W / 2), h: H };
+    if (win.state === "right") return { x: Math.round(W / 2), y: 0, w: W - Math.round(W / 2), h: H };
+    return this.#clamp(win.rect);
   }
 
-  cycle(step) {
-    const list = this.current;
-    if (!list.length) return;
-    const i = list.indexOf(this.focused);
-    this.focus(list[(i + step + list.length) % list.length]);
+  apply(win) {
+    const g = this.geometry(win);
+    const hidden = win.minimized || (this.mobile && this.focused !== win);
+    win.el.classList.toggle("minimized", win.minimized);
+    win.el.classList.toggle("hidden-m", !win.minimized && hidden);
+    win.el.classList.toggle("tiled", this.mobile || win.state !== "normal");
+    win.el.classList.toggle("maximized", this.mobile || win.state === "max");
+    Object.assign(win.el.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
+    clearTimeout(win._rz);
+    win._rz = setTimeout(() => win.onResize?.(), 200);
   }
 
-  // ── layout ──
-  layout(animateWs = false) {
-    const W = this.layer.clientWidth, H = this.layer.clientHeight;
-    const mobile = this.mobile;
-    const left = mobile ? 0 : this.reserved();
-    for (const [i, ws] of this.ws.entries()) {
-      const visible = i === this.cur;
-      const tiled = ws.wins.filter((w) => !w.floating && !w.fullscreen);
-      let rects;
-      if (mobile) {
-        rects = new Map(ws.wins.map((w) => [w, { x: 6, y: 6, w: W - 12, h: H - 12 }]));
-      } else {
-        rects = new Map();
-        const area = { x: left + GAP_OUT, y: GAP_OUT, w: W - left - 2 * GAP_OUT, h: H - 2 * GAP_OUT };
-        dwindle(area, tiled.length, ws.ratio).forEach((r, k) => rects.set(tiled[k], r));
-        for (const w of ws.wins) {
-          if (w.fullscreen) rects.set(w, { x: 6, y: 6, w: W - 12, h: H - 12 });
-          else if (w.floating) rects.set(w, this.#clamp(w.rect || (w.rect = this.#centered(w.size))));
-        }
-      }
-      for (const w of ws.wins) {
-        const r = rects.get(w);
-        const hidden = !visible || (mobile && w !== this.focused);
-        w.el.classList.toggle("ws-hidden", hidden);
-        w.el.classList.toggle("ws-in", visible && animateWs);
-        w.el.classList.toggle("floating", w.floating && !mobile);
-        w.el.classList.toggle("fullscreen", w.fullscreen);
-        Object.assign(w.el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
-      }
-    }
-    clearTimeout(this._rz);
-    this._rz = setTimeout(() => this.current.forEach((w) => w.onResize?.()), 240);
-  }
-
-  #centered(size) {
-    const W = this.layer.clientWidth, H = this.layer.clientHeight;
-    const w = Math.min(size.w, W - 40), hh = Math.min(size.h, H - 40);
-    const off = (this.current.filter((x) => x.floating).length % 5) * 24;
-    return { x: (W - w) / 2 + off, y: Math.max(14, (H - hh) / 2.4) + off, w, h: hh };
+  #place(size, pos) {
+    const W = this.W, H = this.H, left = this.leftReserve();
+    const w = Math.min(size.w, W - 20), hh = Math.min(size.h, H - 20);
+    if (pos) return { x: pos.x, y: pos.y, w, h: hh };
+    const n = this.windows.filter((x) => !x.minimized).length % 6;
+    const x0 = Math.max(left + 16, (W - w) / 2 + (left ? left / 3 : 0));
+    return { x: Math.min(x0 + n * 28, W - w - 8), y: Math.min(Math.max(16, (H - hh) / 3) + n * 28, H - hh - 8), w, h: hh };
   }
 
   #clamp(r) {
-    const W = this.layer.clientWidth, H = this.layer.clientHeight;
-    r.w = Math.max(260, Math.min(r.w, W)); r.h = Math.max(160, Math.min(r.h, H));
-    r.x = Math.max(-r.w + 120, Math.min(r.x, W - 120)); r.y = Math.max(0, Math.min(r.y, H - 40));
+    const W = this.W, H = this.H;
+    r.w = Math.max(MIN_W, Math.min(r.w, W)); r.h = Math.max(MIN_H, Math.min(r.h, H));
+    r.x = Math.max(-r.w + 100, Math.min(r.x, W - 100)); r.y = Math.max(0, Math.min(r.y, H - 36));
     return r;
   }
 
-  // Drag: move a floating window, or drop a tiled one on another to swap them.
-  #dragging(win) {
-    const startDrag = (e, mode) => {
-      if (e.button !== 0 || this.mobile || win.fullscreen) return;
-      if (mode === "move" && e.target.closest("button")) return;
-      e.preventDefault();
-      const sx = e.clientX, sy = e.clientY;
-      const r0 = { ...(win.rect || {}) };
-      document.body.classList.add("wm-dragging");
-      win.el.classList.add("dragging");
-      let target = null;
-      const move = (ev) => {
-        const dx = ev.clientX - sx, dy = ev.clientY - sy;
-        if (win.floating) {
-          if (mode === "move") Object.assign(win.rect, { x: r0.x + dx, y: r0.y + dy });
-          else Object.assign(win.rect, { w: Math.max(260, r0.w + dx), h: Math.max(160, r0.h + dy) });
-          Object.assign(win.el.style, { left: win.rect.x + "px", top: win.rect.y + "px", width: win.rect.w + "px", height: win.rect.h + "px" });
-        } else if (mode === "move") {
-          win.el.style.transform = `translate(${dx}px, ${dy}px) scale(.97)`;
-          win.el.style.pointerEvents = "none";
-          const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".win");
-          const other = this.current.find((w) => w.el === under && w !== win && !w.floating);
-          if (target !== other) { target?.el.classList.remove("drop-target"); target = other; target?.el.classList.add("drop-target"); }
+  #drag(win, e) {
+    if (e.button !== 0 || e.target.closest("button") || this.mobile) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY;
+    const lr = this.layer.getBoundingClientRect();
+    let started = false, snapTo = null, r0 = { ...win.rect };
+    const move = (ev) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!started) {
+        if (Math.hypot(dx, dy) < 4) return;
+        started = true;
+        document.body.classList.add("wm-dragging");
+        win.el.classList.add("dragging");
+        if (win.state !== "normal") {
+          // un-maximise under the cursor, keeping the grab point proportional
+          const g = this.geometry(win);
+          const fx = (sx - lr.left - g.x) / g.w;
+          win.state = "normal";
+          r0 = { ...win.rect, x: sx - lr.left - fx * win.rect.w, y: 0 };
+          win.rect = { ...r0 };
+          this.apply(win);
         }
-      };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        document.body.classList.remove("wm-dragging");
-        win.el.classList.remove("dragging");
-        win.el.style.transform = "";
-        win.el.style.pointerEvents = "";
-        if (target) {
-          target.el.classList.remove("drop-target");
-          const list = this.current, a = list.indexOf(win), b = list.indexOf(target);
-          [list[a], list[b]] = [list[b], list[a]];
-        }
-        this.layout();
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      }
+      win.rect.x = r0.x + dx; win.rect.y = Math.max(0, r0.y + dy);
+      Object.assign(win.el.style, { left: win.rect.x + "px", top: win.rect.y + "px" });
+      const px = ev.clientX - lr.left, py = ev.clientY - lr.top;
+      snapTo = py <= 2 ? "max" : px <= 2 ? "left" : px >= this.W - 3 ? "right" : null;
+      this.#showPreview(snapTo);
     };
-    win.bar.addEventListener("pointerdown", (e) => startDrag(e, "move"));
-    win.bar.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) this.toggleFullscreen(win); });
-    win.el.querySelector(".win-resize").addEventListener("pointerdown", (e) => { if (win.floating) startDrag(e, "resize"); });
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("wm-dragging");
+      win.el.classList.remove("dragging");
+      this.#showPreview(null);
+      if (snapTo) { win.rect = { ...r0 }; win.state = snapTo; }
+      this.apply(win);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
 
-  /** Change the first split of the current workspace (Mod+Shift+←/→). */
-  nudgeRatio(d) {
-    const ws = this.ws[this.cur];
-    ws.ratio = Math.min(0.8, Math.max(0.25, ws.ratio + d));
-    this.layout();
+  #resize(win, e, dir) {
+    if (e.button !== 0 || this.mobile || win.state !== "normal") return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, r0 = { ...win.rect };
+    document.body.classList.add("wm-dragging");
+    win.el.classList.add("dragging");
+    const move = (ev) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      const r = { ...r0 };
+      if (dir.includes("e")) r.w = Math.max(MIN_W, r0.w + dx);
+      if (dir.includes("s")) r.h = Math.max(MIN_H, r0.h + dy);
+      if (dir.includes("w")) { r.w = Math.max(MIN_W, r0.w - dx); r.x = r0.x + r0.w - r.w; }
+      if (dir.includes("n")) { r.h = Math.max(MIN_H, r0.h - dy); r.y = Math.max(0, r0.y + r0.h - r.h); }
+      win.rect = r;
+      Object.assign(win.el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("wm-dragging");
+      win.el.classList.remove("dragging");
+      this.apply(win);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
-}
 
-/** Dwindle: each window takes `ratio` of the remaining area along its longer side. */
-export function dwindle(area, n, ratio = 0.6) {
-  const out = [];
-  let r = { ...area };
-  for (let i = 0; i < n; i++) {
-    if (i === n - 1) { out.push(r); break; }
-    const k = i === 0 ? ratio : 0.5;
-    if (r.w >= r.h * 1.1) {
-      const w1 = Math.round((r.w - GAP_IN) * k);
-      out.push({ x: r.x, y: r.y, w: w1, h: r.h });
-      r = { x: r.x + w1 + GAP_IN, y: r.y, w: r.w - w1 - GAP_IN, h: r.h };
-    } else {
-      const h1 = Math.round((r.h - GAP_IN) * k);
-      out.push({ x: r.x, y: r.y, w: r.w, h: h1 });
-      r = { x: r.x, y: r.y + h1 + GAP_IN, w: r.w, h: r.h - h1 - GAP_IN };
-    }
+  #showPreview(where) {
+    const p = this.preview;
+    if (!where) { p.hidden = true; return; }
+    const W = this.W, H = this.H;
+    const g = where === "max" ? { x: 0, y: 0, w: W, h: H } : where === "left" ? { x: 0, y: 0, w: W / 2, h: H } : { x: W / 2, y: 0, w: W / 2, h: H };
+    Object.assign(p.style, { left: g.x + 6 + "px", top: g.y + 6 + "px", width: g.w - 12 + "px", height: g.h - 12 + "px" });
+    p.hidden = false;
   }
-  return out;
 }

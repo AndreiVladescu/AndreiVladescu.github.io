@@ -1,7 +1,7 @@
-// VladOS: a Hyprland-style desktop that runs in the browser.
-import { h, icon, esc } from "./util.js";
+// A Cinnamon-style desktop that runs in the browser.
+import { h, icon, folderArt, docArt, LOGO_0X } from "./util.js";
 import { WM } from "./wm.js";
-import { buildFS, nodeAt, resolve, kind, DESKTOP, HOME, CONFIDENTIAL, SECTION_LABEL, walk, pathStr } from "./vfs.js";
+import { buildFS, nodeAt, resolve, kind, DESKTOP, HOME, CONFIDENTIAL, walk, pathStr } from "./vfs.js";
 import { buildKB } from "./kb.js";
 import { launchBrowser } from "./apps/browser.js";
 import { launchFiles } from "./apps/files.js";
@@ -9,7 +9,6 @@ import { launchTerminal } from "./apps/terminal.js";
 import { openText, openImage, openUrl, openInfo, openLocked } from "./apps/viewers.js";
 
 const $ = (s) => document.querySelector(s);
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 async function main() {
   const [data, profile] = await Promise.all([
@@ -20,18 +19,18 @@ async function main() {
   const kb = buildKB(data, profile);
 
   const os = { data, profile, fs, kb };
-  const desktopEl = $("#desktop");
   const icons = $("#icons");
-  os.wm = new WM($("#windows"), { reserved: () => (icons.offsetWidth ? icons.offsetWidth + 6 : 0), onChange: () => bar.update() });
+  os.wm = new WM($("#windows"), { leftReserve: () => icons.offsetWidth, onChange: () => panel.update() });
 
   // ── apps ──
   const APPS = {
-    browser: { name: "Web", icon: "globe", desc: "Browse the classic site", run: (a) => launchBrowser(os, a) },
+    browser: { name: "Web Browser", icon: "globe", desc: "The classic portfolio page", run: (a) => launchBrowser(os, a) },
     files: { name: "Files", icon: "files", desc: "Projects and documents", run: (a) => launchFiles(os, a) },
-    terminal: { name: "Terminal", icon: "terminal", desc: "zsh-ish shell", run: (a) => launchTerminal(os, a) },
-    assistant: { name: "Assistant", icon: "spark", desc: "Ask the local AI about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
-    linux: { name: "Real Linux", icon: "linux", desc: "Boot Linux 6.8 in your browser (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
+    terminal: { name: "Terminal", icon: "terminal", desc: "A small zsh-like shell", run: (a) => launchTerminal(os, a) },
+    assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
+    linux: { name: "Linux VM", icon: "linux", desc: "Boot a real Linux 6.8 kernel (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
   };
+  os.APPS = APPS;
   os.openApp = (name, args = {}) => APPS[name].run(args);
 
   os.openPath = async (parts) => {
@@ -53,9 +52,9 @@ async function main() {
     }
   };
 
-  // ── notifications (mako-style) ──
+  // ── notifications ──
   const notes = $("#notes");
-  os.notify = (title, body = "", ic = "info", ms = 4200) => {
+  os.notify = (title, body = "", ic = "info", ms = 4500) => {
     const n = h("div", { class: "note", role: "status" },
       h("span", { class: "note-ic", html: icon(ic, 18) }), h("div", {}, h("b", {}, title), body ? h("p", {}, body) : null));
     n.onclick = () => n.remove();
@@ -65,79 +64,69 @@ async function main() {
 
   // ── desktop icons ──
   const desktopNode = nodeAt(fs, DESKTOP);
-  const order = [...data.projects.map((p) => p.name), "Publications", "about-me.md", CONFIDENTIAL];
-  for (const name of order) {
-    const node = desktopNode.children.get(name);
-    if (!node) continue;
-    const p = node.meta.project;
-    const k = kind(node);
+  const entries = [
+    { name: "Home", art: folderArt(48), open: () => launchFiles(os, { path: HOME }), tip: "Home folder" },
+    ...[...data.projects.map((p) => p.name), "Publications", "about-me.md", CONFIDENTIAL].map((name) => {
+      const node = desktopNode.children.get(name);
+      if (!node) return null;
+      const k = kind(node), p = node.meta.project;
+      return { name, k, tip: p ? `${p.title}\n${p.desc}` : name,
+        art: k === "dir" ? folderArt(48) : k === "locked" ? folderArt(48, { locked: true }) : docArt(name, k, 48),
+        open: () => os.openPath([...DESKTOP, name]) };
+    }).filter(Boolean),
+  ];
+  for (const it of entries) {
     const el = h("button", {
-      class: `dicon k-${k} sec-${p?.section || "none"}`, title: p ? `${p.title}\n${p.desc}` : name,
-      "aria-label": p ? `${name}: ${p.title}` : name,
-      ondblclick: () => os.openPath([...DESKTOP, name]),
-      onclick: (e) => {
+      class: `dicon${it.k === "locked" ? " k-locked" : ""}`, title: it.tip, "aria-label": it.name,
+      ondblclick: it.open,
+      onclick: () => {
         icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
         el.classList.add("sel");
-        if (matchMedia("(pointer: coarse)").matches) os.openPath([...DESKTOP, name]);
+        if (matchMedia("(pointer: coarse)").matches) it.open();
       },
-      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); os.openPath([...DESKTOP, name]); } },
+      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); it.open(); } },
     },
-      k === "dir" || k === "locked"
-        ? h("div", { class: "folder" },
-            h("div", { class: "f-back" }),
-            p?.thumb ? h("img", { class: "f-paper", src: p.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: (e) => e.target.remove() }) : h("div", { class: "f-paper blank" }),
-            h("div", { class: "f-front" }, k === "locked" ? h("span", { html: icon("lock", 16) }) : p ? h("span", { class: "f-tag" }, (SECTION_LABEL[p.section] || "").split(" ")[0]) : null),
-            k === "locked" ? h("span", { class: "stamp" }, "CONFIDENTIAL") : null)
-        : h("div", { class: "file-ic", html: icon("text", 44) }),
-      h("span", { class: "dlabel" }, name));
+      h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, "CONFIDENTIAL") : null),
+      h("span", { class: "dlabel" }, it.name));
     icons.append(el);
   }
-  const fitIcons = () => {
-    const rows = Math.max(3, Math.floor((icons.clientHeight - 8) / 98));
-    icons.style.setProperty("--rows", rows);
-    os.wm.layout();
-  };
-  new ResizeObserver(fitIcons).observe(desktopEl);
-
-  // ── waybar ──
-  const bar = buildBar(os, APPS);
-
-  // ── launcher (rofi-style) ──
-  const launcher = buildLauncher(os, APPS);
-  os.launcher = launcher;
-
-  // ── keybinds: Super or Alt as the modifier ──
-  window.addEventListener("keydown", (e) => {
-    const mod = e.metaKey || e.altKey;
-    if (!mod || e.ctrlKey) return; // Ctrl+Alt is AltGr on many keyboards
-    const inField = e.target.closest?.("input, textarea, .xterm");
-    const k = e.key.toLowerCase();
-    const num = /^Digit([1-5])$/.exec(e.code)?.[1];
-    const act = {
-      enter: () => os.openApp("terminal"),
-      " ": () => launcher.toggle(),
-      d: () => launcher.toggle(),
-      q: () => os.wm.close(os.wm.focused),
-      f: () => os.wm.toggleFullscreen(os.wm.focused),
-      v: () => os.wm.toggleFloat(os.wm.focused),
-      e: () => os.openApp("files"),
-      b: () => os.openApp("browser"),
-      a: () => os.openApp("assistant"),
-      l: () => lock(),
-      arrowright: () => (e.shiftKey ? os.wm.nudgeRatio(0.05) : os.wm.cycle(1)),
-      arrowleft: () => (e.shiftKey ? os.wm.nudgeRatio(-0.05) : os.wm.cycle(-1)),
-    }[k];
-    if (num) {
-      e.preventDefault();
-      e.shiftKey ? os.wm.moveTo(os.wm.focused, num - 1) : os.wm.switchTo(num - 1);
-    } else if (act && !(inField && k.length === 1 && k !== " " && !e.metaKey && !["q", "l"].includes(k))) {
-      e.preventDefault();
-      act();
-    }
+  $("#desktop").addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".dicon")) icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
   });
+  const fitIcons = () => icons.style.setProperty("--rows", Math.max(3, Math.floor((icons.clientHeight - 12) / 102)));
+  new ResizeObserver(fitIcons).observe($("#desktop"));
 
-  // ── lock screen (hyprlock-style) ──
+  const panel = buildPanel(os, APPS);
+  const menu = buildMenu(os, APPS);
+  os.menu = menu;
+
+  // ── keybindings (Cinnamon defaults, where a browser lets a page have them) ──
+  let superAlone = false;
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Meta") { superAlone = true; return; }
+    superAlone = false;
+    const k = e.key.toLowerCase();
+    const w = os.wm.focused;
+    if (e.altKey && e.key === "F1") { e.preventDefault(); return menu.toggle(); }
+    if (e.ctrlKey && e.altKey && k === "t") { e.preventDefault(); return os.openApp("terminal"); }
+    if (e.altKey && !e.ctrlKey && e.code === "Digit3" && w?.open3d) { e.preventDefault(); return w.open3d(); }
+    if (!e.metaKey) return;
+    const act = {
+      arrowup: () => w && w.state !== "max" && os.wm.toggleMax(w),
+      arrowdown: () => w && (w.state === "normal" ? os.wm.minimize(w) : ((w.state = "normal"), os.wm.apply(w))),
+      arrowleft: () => os.wm.snap(w, "left"),
+      arrowright: () => os.wm.snap(w, "right"),
+      d: () => os.wm.showDesktop(),
+      e: () => os.openApp("files"),
+      l: () => lock(),
+    }[k];
+    if (act) { e.preventDefault(); act(); }
+  });
+  window.addEventListener("keyup", (e) => { if (e.key === "Meta" && superAlone) { superAlone = false; menu.toggle(); } });
+
+  // ── lock screen ──
   const lockEl = $("#lock");
+  lockEl.querySelector(".lk-avatar").innerHTML = LOGO_0X(64);
   function lock() {
     lockEl.hidden = false;
     const tick = () => {
@@ -150,115 +139,167 @@ async function main() {
     tick();
     setTimeout(() => lockEl.querySelector("button").focus(), 50);
   }
-  lockEl.querySelector("button").onclick = () => { lockEl.classList.add("out"); setTimeout(() => { lockEl.hidden = true; lockEl.classList.remove("out"); }, 350); };
+  lockEl.querySelector("button").onclick = () => { lockEl.classList.add("out"); setTimeout(() => { lockEl.hidden = true; lockEl.classList.remove("out"); }, 300); };
   os.lock = lock;
 
-  // ── boot, then the first windows ──
-  await boot(data.projects.length);
-  desktopEl.classList.add("up");
-  const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  // ── first windows ──
+  document.body.classList.add("up");
+  const W = os.wm.W, H = os.wm.H;
   launchBrowser(os, { url: "classic/" });
-  if (window.innerWidth >= 1500) {
-    launchTerminal(os, { run: ["fastfetch"], focus: false });
-    os.wm.focus(os.wm.current[0]);
+  if (W >= 1500) {
+    const tw = 720, th = 450;
+    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - 28, y: H - th - 24 } });
   }
+  const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   if (deep) {
     const r = resolve(fs, deep.startsWith("/") ? deep : "/home/andrei/" + deep, HOME);
     if (r) os.openPath(r.parts);
   }
-  setTimeout(() => os.notify("Welcome to VladOS",
-    window.innerWidth >= 760 ? "Double-click a project folder. Alt+Space opens the launcher; try the Assistant or type boot in the Terminal." :
-      "Tap a project folder, or the ✦ button for the launcher.", "spark", 7000), 600);
+  if (!sessionStorage.getItem("welcomed")) {
+    sessionStorage.setItem("welcomed", "1");
+    setTimeout(() => os.notify("Welcome",
+      W >= 760 ? "Double-click a folder to open it. The menu is in the bottom-left corner; the Terminal can boot a real Linux kernel." :
+        "Tap a folder to open it. The menu is in the bottom-left corner.", "info", 7000), 700);
+  }
+  (await import("./apps/assistant.js")).assistantStartup(os);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-function buildBar(os, APPS) {
-  const ws = $("#bar-ws"), title = $("#bar-title"), clock = $("#bar-clock");
-  $("#bar-logo").onclick = () => os.launcher.toggle();
-  ws.replaceChildren(...[0, 1, 2, 3, 4].map((i) =>
-    h("button", { class: "ws", "aria-label": `Workspace ${i + 1}`, title: `Workspace ${i + 1} (Alt+${i + 1})`, onclick: () => os.wm.switchTo(i) }, String(i + 1))));
+function buildPanel(os, APPS) {
+  $("#menu-btn").innerHTML = LOGO_0X(24);
+  $("#menu-btn").onclick = () => os.menu.toggle();
+  $("#show-desktop").innerHTML = icon("desktop", 18);
+  $("#show-desktop").onclick = () => os.wm.showDesktop();
+
+  const PINNED = ["files", "terminal", "browser", "assistant"];
+  $("#pinned").replaceChildren(...PINNED.map((id) => h("button", { class: "pn-btn", title: APPS[id].name, "aria-label": APPS[id].name,
+    html: icon(APPS[id].icon, 19), onclick: () => os.openApp(id) })));
+
+  const clock = $("#clock");
   const tick = () => {
     const d = new Date();
     clock.textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     clock.title = d.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   };
   tick(); setInterval(tick, 10000);
+  const cal = $("#calendar");
+  clock.onclick = () => { cal.hidden = !cal.hidden; if (!cal.hidden) renderCalendar(cal); };
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#calendar, #clock")) cal.hidden = true; });
 
-  // right-side modules
   const ai = $("#m-ai");
   ai.onclick = () => os.openApp("assistant");
+  ai.insertAdjacentHTML("afterbegin", icon("spark", 17));
   os.setAIStatus = (state, p) => {
     ai.dataset.state = state;
-    ai.querySelector("span:last-child").textContent = state === "ready" ? "qwen3" : state === "loading" ? `${Math.round((p || 0) * 100)}%` : "ai";
+    ai.title = state === "ready" ? "Assistant: model loaded" : state === "loading" ? `Assistant: loading ${Math.round((p || 0) * 100)}%` : "Assistant";
   };
   os.setAIStatus("off");
   const net = $("#m-net");
-  const setNet = () => { net.innerHTML = icon(navigator.onLine ? "wifi" : "wifiOff", 15); net.title = navigator.onLine ? "Online" : "Offline"; };
+  const setNet = () => { net.innerHTML = icon(navigator.onLine ? "wifi" : "wifiOff", 17); net.title = navigator.onLine ? "Connected" : "Offline"; };
   addEventListener("online", setNet); addEventListener("offline", setNet); setNet();
-  $("#m-cpu").innerHTML = icon("cpu", 15) + `<span>${navigator.hardwareConcurrency || "?"}</span>`;
-  $("#m-cpu").title = `${navigator.hardwareConcurrency || "?"} logical CPUs`;
-  $("#m-mem").innerHTML = icon("mem", 15) + `<span>${navigator.deviceMemory ? navigator.deviceMemory + "G" : "–"}</span>`;
-  $("#m-mem").title = navigator.deviceMemory ? `≥ ${navigator.deviceMemory} GiB RAM` : "Memory size hidden by your browser";
   const batt = $("#m-bat");
   navigator.getBattery?.().then((b) => {
-    const set = () => { batt.hidden = false; batt.innerHTML = icon("battery", 15) + `<span>${Math.round(b.level * 100)}%</span>`; batt.title = b.charging ? "Charging" : "On battery"; };
+    const set = () => { batt.hidden = false; batt.innerHTML = icon("battery", 17) + `<span>${Math.round(b.level * 100)}%</span>`; batt.title = b.charging ? "Charging" : "On battery"; };
     b.addEventListener("levelchange", set); b.addEventListener("chargingchange", set); set();
   }).catch(() => {});
 
-  // power menu
-  const menu = $("#power-menu");
-  $("#m-power").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
-  document.addEventListener("click", (e) => { if (!e.target.closest("#power-menu")) menu.hidden = true; });
-  menu.querySelector('[data-act="lock"]').onclick = () => { menu.hidden = true; os.lock(); };
-  menu.querySelector('[data-act="reboot"]').onclick = () => { sessionStorage.removeItem("booted"); location.reload(); };
-  menu.querySelector('[data-act="classic"]').onclick = () => { location.href = "classic/"; };
-
+  const tasks = $("#tasks");
   return {
     update() {
       const { wm } = os;
-      [...ws.children].forEach((b, i) => {
-        b.classList.toggle("on", i === wm.cur);
-        b.classList.toggle("used", wm.ws[i].wins.length > 0);
-      });
-      title.textContent = wm.focused ? wm.focused.title : "Desktop";
+      const order = [...wm.windows].sort((a, b) => a.id - b.id);
+      tasks.replaceChildren(...order.map((w) => h("button", {
+        class: "task" + (w === wm.focused && !w.minimized ? " on" : "") + (w.minimized ? " min" : ""),
+        title: w.title, onclick: () => wm.toggleFromPanel(w),
+      }, h("span", { class: "task-ic", html: icon(w.icon, 16) }), h("span", { class: "task-t" }, w.title))));
     },
   };
 }
 
-function buildLauncher(os, APPS) {
-  const root = $("#launcher");
-  const input = root.querySelector("input");
-  const list = root.querySelector(".ln-list");
-  let items = [], sel = 0;
+function renderCalendar(el) {
+  const now = new Date();
+  let view = new Date(now.getFullYear(), now.getMonth(), 1);
+  const draw = () => {
+    const y = view.getFullYear(), m = view.getMonth();
+    const first = (new Date(y, m, 1).getDay() + 6) % 7; // Monday first
+    const days = new Date(y, m + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < first; i++) cells.push(h("span"));
+    for (let d = 1; d <= days; d++) cells.push(h("span", { class: y === now.getFullYear() && m === now.getMonth() && d === now.getDate() ? "today" : "" }, String(d)));
+    el.replaceChildren(
+      h("div", { class: "cal-head" }, now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })),
+      h("div", { class: "cal-nav" },
+        h("button", { "aria-label": "Previous month", onclick: () => { view = new Date(y, m - 1, 1); draw(); }, html: icon("back", 14) }),
+        h("b", {}, view.toLocaleDateString([], { month: "long", year: "numeric" })),
+        h("button", { "aria-label": "Next month", onclick: () => { view = new Date(y, m + 1, 1); draw(); }, html: icon("fwd", 14) })),
+      h("div", { class: "cal-grid" }, ...["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => h("i", {}, d)), ...cells));
+  };
+  draw();
+}
 
-  const base = () => [
-    ...os.wm.windows.filter((w) => w !== os.wm.focused).map((w) => ({ label: w.title, sub: `open window · workspace ${w.ws + 1}`, icon: "grid",
-      run: () => { os.wm.switchTo(w.ws); os.wm.focus(w); os.wm.layout(); } })),
-    ...Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, icon: a.icon, run: () => os.openApp(id) })),
-    ...os.data.projects.map((p) => ({ label: p.name, sub: p.desc, icon: "folder", run: () => os.openPath([...DESKTOP, p.name]) })),
-    { label: "about-me.md", sub: "Who is Andrei?", icon: "text", run: () => os.openPath([...HOME, "about-me.md"]) },
-    { label: "Publications", sub: `${os.data.publications.length} papers`, icon: "book", run: () => os.openPath([...HOME, "Documents", "Publications"]) },
-    { label: CONFIDENTIAL, sub: "Locked", icon: "lock", run: () => os.openPath([...DESKTOP, CONFIDENTIAL]) },
-    { label: "Classic site", sub: "Leave the desktop", icon: "external", run: () => (location.href = "classic/") },
-    { label: "Lock screen", sub: "Alt+L", icon: "lock", run: () => os.lock() },
+function buildMenu(os, APPS) {
+  const root = $("#menu");
+  const input = root.querySelector("input");
+  const list = root.querySelector(".mn-list");
+  const cats = root.querySelector(".mn-cats");
+  const desc = root.querySelector(".mn-desc");
+  let items = [], sel = 0, cat = "all";
+
+  const appItems = () => Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, art: icon(a.icon, 22), run: () => os.openApp(id) }));
+  const projItems = () => os.data.projects.map((p) => ({ label: p.name, sub: p.title, art: folderArt(24), run: () => os.openPath([...DESKTOP, p.name]) }));
+  const placeItems = () => [
+    { label: "Home", sub: "/home/andrei", art: folderArt(24), run: () => os.openPath(HOME) },
+    { label: "Desktop", sub: "~/Desktop", art: folderArt(24), run: () => os.openPath(DESKTOP) },
+    { label: "Projects", sub: "~/Projects, by section", art: folderArt(24), run: () => os.openPath([...HOME, "Projects"]) },
+    { label: "Publications", sub: `${os.data.publications.length} papers`, art: folderArt(24), run: () => os.openPath([...HOME, "Documents", "Publications"]) },
+    { label: "Links", sub: "Other websites", art: folderArt(24), run: () => os.openPath([...HOME, "Links"]) },
+    { label: CONFIDENTIAL, sub: "Locked", art: folderArt(24, { locked: true }), run: () => os.openPath([...DESKTOP, CONFIDENTIAL]) },
   ];
+  const docItems = () => [
+    { label: "about-me.md", sub: "Who is Andrei?", art: docArt("about-me.md", "md", 24), run: () => os.openPath([...HOME, "about-me.md"]) },
+    ...os.data.publications.map((p) => ({ label: p.title, sub: p.venue || "Publication", art: docArt("x.pdf", "pdf", 24), run: () => os.openPath([...HOME, "Documents", "Publications"]) })),
+  ];
+  const CATS = [
+    ["all", "All", () => [...appItems(), ...projItems(), ...placeItems(), ...docItems()]],
+    ["apps", "Applications", appItems],
+    ["projects", "Projects", projItems],
+    ["places", "Places", placeItems],
+    ["docs", "Documents", docItems],
+  ];
+  cats.replaceChildren(...CATS.map(([id, label]) => h("li", { role: "tab", "data-cat": id, onmouseenter: () => setCat(id), onclick: () => setCat(id) }, label)));
+
+  root.querySelector(".mn-favs").replaceChildren(...["browser", "files", "terminal", "assistant", "linux"].map((id) =>
+    h("button", { class: "mn-fav", title: APPS[id].name, "aria-label": APPS[id].name, html: icon(APPS[id].icon, 20), onclick: () => { close(); os.openApp(id); } })));
+  root.querySelector(".mn-session").replaceChildren(
+    h("button", { class: "mn-fav", title: "Lock screen (Super+L)", "aria-label": "Lock screen", html: icon("lock", 18), onclick: () => { close(); os.lock(); } }),
+    h("button", { class: "mn-fav", title: "Log out to the classic site", "aria-label": "Log out to the classic site", html: icon("logout", 18), onclick: () => (location.href = "classic/") }),
+    h("button", { class: "mn-fav", title: "Restart the desktop", "aria-label": "Restart", html: icon("power", 18), onclick: () => location.reload() }));
+
   let fileIndex = null;
   const files = () => (fileIndex ||= [...walk(nodeAt(os.fs, DESKTOP), DESKTOP)].filter((x) => x.node.type === "file")
-    .map((x) => ({ label: x.node.name, sub: pathStr(x.parts.slice(0, -1)), icon: "file", run: () => os.openPath(x.parts) })));
+    .map((x) => ({ label: x.node.name, sub: pathStr(x.parts.slice(0, -1)), art: docArt(x.node.name, kind(x.node), 24), run: () => os.openPath(x.parts) })));
 
+  function setCat(id) { if (input.value) return; cat = id; sel = 0; render(); }
   function render() {
     const q = input.value.trim().toLowerCase();
-    const score = (it) => { const l = it.label.toLowerCase(); return l.startsWith(q) ? 3 : l.includes(q) ? 2 : (it.sub || "").toLowerCase().includes(q) ? 1 : 0; };
-    items = q ? [...base(), ...files()].map((it) => [score(it), it]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).slice(0, 40).map(([, it]) => it) : base();
-    if (q && q.length > 3) items.push({ label: `Ask: “${input.value.trim()}”`, sub: "Send to the assistant", icon: "spark", run: () => os.openApp("assistant", { question: input.value.trim() }) });
-    sel = Math.min(sel, items.length - 1);
-    list.replaceChildren(...items.map((it, i) => h("li", { class: i === sel ? "on" : "", role: "option", "aria-selected": String(i === sel),
+    cats.querySelectorAll("li").forEach((li) => li.classList.toggle("on", !q && li.dataset.cat === cat));
+    if (q) {
+      const score = (it) => { const l = it.label.toLowerCase(); return l.startsWith(q) ? 3 : l.includes(q) ? 2 : (it.sub || "").toLowerCase().includes(q) ? 1 : 0; };
+      items = [...CATS[0][2](), ...files()].map((it) => [score(it), it]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).slice(0, 50).map(([, it]) => it);
+      if (q.length > 3) items.push({ label: `Ask: “${input.value.trim()}”`, sub: "Send this question to the assistant", art: icon("spark", 22), run: () => os.openApp("assistant", { question: input.value.trim() }) });
+    } else items = CATS.find((c) => c[0] === cat)[2]();
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    list.replaceChildren(...items.map((it, i) => h("li", { role: "option",
       onclick: () => { sel = i; go(); }, onmousemove: () => { if (sel !== i) { sel = i; mark(); } } },
-      h("span", { class: "ln-ic", html: icon(it.icon, 17) }), h("span", { class: "ln-label" }, it.label), h("span", { class: "ln-sub" }, it.sub || ""))));
+      h("span", { class: "mn-ic", html: it.art }), h("span", { class: "mn-label" }, it.label))));
+    mark();
   }
-  const mark = () => [...list.children].forEach((li, i) => { li.classList.toggle("on", i === sel); li.setAttribute("aria-selected", String(i === sel)); });
+  const mark = () => {
+    [...list.children].forEach((li, i) => li.classList.toggle("on", i === sel));
+    desc.textContent = items[sel] ? `${items[sel].label} — ${items[sel].sub || ""}` : input.value ? "No results" : "";
+  };
   function go() { const it = items[sel]; close(); it?.run(); }
-  function open() { root.hidden = false; input.value = ""; sel = 0; render(); setTimeout(() => input.focus(), 10); }
+  function open() { root.hidden = false; input.value = ""; sel = 0; cat = "all"; render(); setTimeout(() => input.focus(), 10); }
   function close() { root.hidden = true; }
   input.addEventListener("input", () => { sel = 0; render(); });
   input.addEventListener("keydown", (e) => {
@@ -267,40 +308,8 @@ function buildLauncher(os, APPS) {
     else if (e.key === "Enter") { e.preventDefault(); go(); }
     else if (e.key === "Escape") close();
   });
-  root.addEventListener("click", (e) => { if (e.target === root) close(); });
-  $("#dock-launch").onclick = open;
+  document.addEventListener("pointerdown", (e) => { if (!root.hidden && !e.target.closest("#menu, #menu-btn")) close(); });
   return { toggle: () => (root.hidden ? open() : close()), open, close };
-}
-
-// ── boot screen ──
-async function boot(nProjects) {
-  const el = $("#boot");
-  if (sessionStorage.getItem("booted") || reducedMotion) { el.remove(); return; }
-  sessionStorage.setItem("booted", "1");
-  const log = el.querySelector(".boot-log");
-  const lines = [
-    "Linux version 6.8.12-web (andrei@vlados) #1 SMP PREEMPT_DYNAMIC",
-    "Command line: quiet splash hyprland=1",
-    "[ OK ] Reached target Local File Systems.",
-    "[ OK ] Started Network Manager.",
-    `[ OK ] Mounted /home/andrei/Desktop (${nProjects} projects).`,
-    "[ OK ] Started v86 Real Linux Service (on demand).",
-    "[ OK ] Started Local AI Assistant (Qwen3-0.6B, on demand).",
-    "[ OK ] Reached target Graphical Interface.",
-    "Starting Hyprland-style session for guest…",
-  ];
-  let skip = false;
-  const stop = () => (skip = true);
-  addEventListener("keydown", stop, { once: true });
-  el.addEventListener("click", stop, { once: true });
-  for (const l of lines) {
-    if (skip) break;
-    log.append(h("div", { html: esc(l).replace("[ OK ]", '<span class="ok">[  OK  ]</span>') }));
-    await new Promise((r) => setTimeout(r, 85 + Math.random() * 90));
-  }
-  if (!skip) await new Promise((r) => setTimeout(r, 250));
-  el.classList.add("out");
-  setTimeout(() => el.remove(), 450);
 }
 
 main().catch((e) => {

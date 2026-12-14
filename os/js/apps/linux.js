@@ -13,7 +13,7 @@ export async function launchLinux(os) {
   const body = h("div", { class: "linux" }, bar, box);
   let emulator = null, term = null, fit = null;
   const win = os.wm.open({
-    title: "Linux 6.8.12 — v86 (x86 emulated in your browser)", icon: "linux", app: "linux", body,
+    title: "root@buildroot: ~ (Linux 6.8.12 on v86)", icon: "linux", app: "linux", body,
     onClose: () => { running = null; try { emulator?.destroy(); } catch {} term?.dispose(); },
     onResize: () => { try { fit?.fit(); } catch {} },
   });
@@ -25,20 +25,20 @@ export async function launchLinux(os) {
       import(V + "xterm/xterm.mjs"), import(V + "xterm/addon-fit.mjs"), import(V + "v86/libv86.mjs"),
     ]);
     term = new Terminal({
-      fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13.5,
-      cursorBlink: true, convertEol: false, allowProposedApi: false, scrollback: 3000,
-      theme: { background: "#11111b00", foreground: "#cdd6f4", cursor: "#f5e0dc", selectionBackground: "#585b7066",
-        black: "#45475a", red: "#f38ba8", green: "#a6e3a1", yellow: "#f9e2af", blue: "#89b4fa", magenta: "#cba6f7",
-        cyan: "#94e2d5", white: "#bac2de", brightBlack: "#585b70", brightBlue: "#b4befe", brightMagenta: "#f5c2e7" },
-      allowTransparency: true,
+      fontFamily: "'DejaVu Sans Mono', 'Ubuntu Mono', 'Liberation Mono', Menlo, Consolas, monospace", fontSize: 14,
+      cursorBlink: true, convertEol: false, allowProposedApi: false, scrollback: 3000, allowTransparency: true,
+      theme: { background: "#00000000", foreground: "#d0cfcc", cursor: "#d0cfcc", selectionBackground: "#5a5a5a88",
+        black: "#000000", red: "#aa0000", green: "#00aa00", yellow: "#aa5500", blue: "#0000aa", magenta: "#aa00aa", cyan: "#00aaaa", white: "#aaaaaa",
+        brightBlack: "#555555", brightRed: "#ff5555", brightGreen: "#55ff55", brightYellow: "#ffff55", brightBlue: "#5555ff",
+        brightMagenta: "#ff55ff", brightCyan: "#55ffff", brightWhite: "#ffffff" },
     });
     fit = new FitAddon();
     term.loadAddon(fit);
     term.open(box);
     fit.fit();
-    term.writeln("\x1b[38;2;203;166;247m▌\x1b[0m Booting a \x1b[1mreal\x1b[0m Linux kernel inside your browser.");
-    term.writeln("\x1b[38;2;203;166;247m▌\x1b[0m v86 emulates an x86 PC in WebAssembly; the guest is Buildroot with Linux 6.8.12.");
-    term.writeln("\x1b[38;2;203;166;247m▌\x1b[0m Files from the desktop are in \x1b[1m/mnt\x1b[0m. No network. Close the window to power off.\r\n");
+    term.writeln("\x1b[1;32m▌\x1b[0m Booting a \x1b[1mreal\x1b[0m Linux kernel inside your browser.");
+    term.writeln("\x1b[1;32m▌\x1b[0m v86 emulates an x86 PC in WebAssembly; the guest is Buildroot with Linux 6.8.12.");
+    term.writeln("\x1b[1;32m▌\x1b[0m Files from the desktop are in \x1b[1m/mnt\x1b[0m. No network. Close the window to power off.\r\n");
 
     emulator = new V86({
       wasm_path: V + "v86/v86.wasm",

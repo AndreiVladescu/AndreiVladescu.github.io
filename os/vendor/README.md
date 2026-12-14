@@ -19,4 +19,3 @@ Loaded from a CDN only when a visitor uses the feature:
 | Qwen3-0.6B weights, MLC build | huggingface.co/mlc-ai | Apache-2.0 |
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 (STEP → mesh, OpenCascade) | jsDelivr | LGPL-2.1 |
 
-The colour palette is [Catppuccin Mocha](https://github.com/catppuccin/catppuccin) (MIT).

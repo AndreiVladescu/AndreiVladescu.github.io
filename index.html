@@ -7,9 +7,9 @@
   <meta name="description" content="Andrei Vladescu: hardware security, embedded systems and reverse engineering. Projects, publications and write-ups, presented as a Linux desktop in your browser.">
   <meta property="og:title" content="Andrei Vladescu">
   <meta property="og:description" content="Hardware security · Embedded systems · Reverse engineering">
-  <meta name="theme-color" content="#0b0b12">
+  <meta name="theme-color" content="#1d1d1d">
   <link rel="canonical" href="https://andreivladescu.github.io/">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23cba6f7'/><stop offset='1' stop-color='%2389b4fa'/></linearGradient></defs><path d='M50 6 88 28v44L50 94 12 72V28z' fill='%230b0b12' stroke='url(%23g)' stroke-width='8'/><path d='M36 38 50 62 64 38' fill='none' stroke='url(%23g)' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23141414'/><ellipse cx='33' cy='51' rx='14' ry='21' fill='none' stroke='%23e0352f' stroke-width='9'/><path d='m27 63 12-24' stroke='%23e0352f' stroke-width='6' stroke-linecap='round'/><path d='m59 39 23 28M82 39 59 67' stroke='%23e0352f' stroke-width='9' stroke-linecap='round'/></svg>">
   <link rel="stylesheet" href="os/css/os.css">
   <script type="importmap">
     { "imports": {
@@ -25,57 +25,50 @@
     <div class="fatal"><p>This site is a desktop that needs JavaScript.</p><a href="classic/">Open the classic site →</a></div>
   </noscript>
 
-  <div id="boot" aria-hidden="true">
-    <div class="boot-logo"></div>
-    <div class="boot-log"></div>
-    <div class="boot-hint">press any key to skip</div>
-  </div>
-
-  <header id="bar" role="banner">
-    <div class="bar-l">
-      <button id="bar-logo" class="pill logo" aria-label="Open launcher (Alt+Space)" title="Launcher (Alt+Space)"><span class="hex"></span></button>
-      <nav id="bar-ws" class="pill" aria-label="Workspaces"></nav>
-      <div id="bar-title" class="pill title" aria-live="polite">Desktop</div>
-    </div>
-    <div class="bar-c"><div id="bar-clock" class="pill clock"></div></div>
-    <div class="bar-r">
-      <button id="m-ai" class="pill mod ai" title="Assistant (Alt+A)" aria-label="Open the assistant"><span class="ai-dot"></span><span>ai</span></button>
-      <div class="pill mods">
-        <span id="m-net" class="mod"></span>
-        <span id="m-cpu" class="mod"></span>
-        <span id="m-mem" class="mod"></span>
-        <span id="m-bat" class="mod" hidden></span>
-      </div>
-      <button id="m-power" class="pill mod power" aria-label="Session menu" title="Session"><svg class="ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M7.2 6.7a7 7 0 1 0 9.6 0"/></svg></button>
-      <div id="power-menu" class="menu" hidden>
-        <button data-act="lock">Lock <kbd>Alt+L</kbd></button>
-        <button data-act="reboot">Reboot</button>
-        <button data-act="classic">Log out → classic site</button>
-      </div>
-    </div>
-  </header>
-
   <main id="desktop" aria-label="Desktop">
-    <div id="icons" aria-label="Desktop folders"></div>
+    <div id="icons" aria-label="Desktop icons"></div>
     <div id="windows"></div>
-    <button id="dock-launch" class="fab" aria-label="Open launcher"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9-5.7-1.8L10.2 9z"/></svg></button>
   </main>
 
-  <div id="notes" aria-live="polite"></div>
+  <footer id="panel" aria-label="Panel">
+    <button id="menu-btn" class="pn-btn" aria-label="Menu" title="Menu (Super or Alt+F1)"></button>
+    <button id="show-desktop" class="pn-btn" aria-label="Show desktop" title="Show desktop (Super+D)"></button>
+    <div id="pinned" class="pn-group" aria-label="Launchers"></div>
+    <nav id="tasks" aria-label="Open windows"></nav>
+    <div id="tray">
+      <button id="m-ai" class="pn-btn tray" aria-label="Assistant"><span class="ai-dot"></span></button>
+      <span id="m-net" class="pn-btn tray"></span>
+      <span id="m-bat" class="pn-btn tray" hidden></span>
+    </div>
+    <button id="clock" class="pn-btn" aria-label="Calendar"></button>
+  </footer>
 
-  <div id="launcher" hidden>
-    <div class="ln-box" role="dialog" aria-label="Launcher">
-      <div class="ln-search"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input placeholder="Search apps, projects, files… or ask a question" aria-label="Search"></div>
-      <ul class="ln-list" role="listbox"></ul>
-      <div class="ln-keys"><kbd>Alt</kbd>+<kbd>Enter</kbd> terminal · <kbd>Alt</kbd>+<kbd>Q</kbd> close · <kbd>Alt</kbd>+<kbd>V</kbd> float · <kbd>Alt</kbd>+<kbd>F</kbd> fullscreen · <kbd>Alt</kbd>+<kbd>1–5</kbd> workspace · <kbd>Alt</kbd>+<kbd>←/→</kbd> focus</div>
+  <div id="menu" hidden>
+    <div class="mn-box" role="dialog" aria-label="Menu">
+      <div class="mn-search"><input placeholder="Search apps, projects and files, or ask a question" aria-label="Search"></div>
+      <div class="mn-body">
+        <div class="mn-side">
+          <div class="mn-favs"></div>
+          <div class="mn-session"></div>
+        </div>
+        <ul class="mn-cats" role="tablist"></ul>
+        <ul class="mn-list" role="listbox"></ul>
+      </div>
+      <div class="mn-desc"></div>
     </div>
   </div>
+
+  <div id="calendar" hidden></div>
+  <div id="notes" aria-live="polite"></div>
 
   <div id="lock" hidden>
     <div class="lk-time"></div>
     <div class="lk-date"></div>
-    <div class="lk-user"><span class="hex"></span>guest</div>
-    <button class="btn">Unlock</button>
+    <div class="lk-card">
+      <div class="lk-avatar"></div>
+      <div class="lk-user">guest</div>
+      <button class="btn">Unlock</button>
+    </div>
   </div>
 </body>
 </html>

@@ -29,7 +29,7 @@ export function buildFS(data, profile) {
   const links = mk(home, "Links");
   for (const d of ["etc", "usr", "tmp", "var"]) mk(root, d);
   root.children.get("etc").add(new Node("os-release", "file", {
-    content: 'NAME="VladOS"\nPRETTY_NAME="VladOS (web)"\nID=vlados\nHOME_URL="https://andreivladescu.github.io/"\nVARIANT="Hyprland-style web desktop"\n',
+    content: 'NAME="Linux"\nPRETTY_NAME="Linux (web desktop)"\nID=web\nHOME_URL="https://andreivladescu.github.io/"\nVARIANT="Cinnamon-style web desktop"\n',
   }));
 
   for (const p of data.projects) {
