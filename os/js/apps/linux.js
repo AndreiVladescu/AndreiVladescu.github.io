@@ -85,7 +85,7 @@ export async function launchLinux(os) {
   if (relay) {
     status("looking for the relay…", "boot");
     if (!(await probe(relay))) {
-      os.notify("Relay not reachable", "Starting the VM offline. Run webvm-relay, then use Network… to connect.", "wifi", 7000);
+      os.notify("Relay not reachable", `Nothing answered at ${relay}, so the VM starts offline. Run webvm-relay (v2 or newer), then Network… → Connect.`, "wifi", 9000);
       relay = "";
     }
   }
@@ -112,7 +112,7 @@ export async function launchLinux(os) {
       bios: { url: V + "v86/seabios.bin" },
       vga_bios: { url: V + "v86/vgabios.bin" },
       bzimage_initrd_from_filesystem: true,
-      cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 loglevel=6 tsc=reliable mitigations=off random.trust_cpu=on",
+      cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 loglevel=6 tsc=reliable mitigations=off random.trust_cpu=on" + (relay ? " webvm.net=relay" : ""),
       filesystem: { basefs: { url: VM + "debian-fs.json" }, baseurl: VM + "flat/" },
       memory_size: 512 * 1024 * 1024,
       net_device: relay ? { type: "ne2k", relay_url: relay } : undefined,
