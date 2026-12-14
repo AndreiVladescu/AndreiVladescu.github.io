@@ -523,7 +523,8 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       joint.add(next);
       parent = next;
     }
-    // on the desk, front right of the bench, facing away from the camera
+    // on the desk right of the bench, facing away from the camera; where exactly depends
+    // on what the screen shows (see placeCat)
     g.position.set(23, 0, 23);
     g.rotation.y = 1.22;
     g.scale.setScalar(0.6);
@@ -578,8 +579,43 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     placeCamera();
     dirty = true;
   };
+  // The cat sleeps at the first of these spots that is fully on screen and not under a
+  // desklet or the panel: wide or short windows see less of the desk's front edge.
+  const catSpots = [V(23, 0, 23), V(44, 0, -1), V(33, 0, 17), V(50, 0, -9), V(-30, 0, 16)];
+  const catBox = new THREE.Box3(), corner = new THREE.Vector3();
+  const placeCat = () => {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    const covers = [...document.querySelectorAll(".desklet, #panel")].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+    const r0 = canvas.getBoundingClientRect();
+    let best = null, bestScore = -1;
+    for (const spot of catSpots) {
+      cat.group.position.copy(spot);
+      cat.group.updateMatrixWorld(true);
+      catBox.setFromObject(cat.group);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? catBox.max.x : catBox.min.x, i & 2 ? catBox.max.y : catBox.min.y, i & 4 ? catBox.max.z : catBox.min.z).project(camera);
+        const sx = r0.left + (corner.x + 1) / 2 * w, sy = r0.top + (1 - corner.y) / 2 * h;
+        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+      }
+      const area = (x1 - x0) * (y1 - y0) || 1;
+      const ix = Math.max(0, Math.min(x1, r0.left + w - 8) - Math.max(x0, r0.left + 8)), iy = Math.max(0, Math.min(y1, r0.top + h - 8) - Math.max(y0, r0.top + 8));
+      let visible = (ix * iy) / area;
+      for (const c of covers) {
+        const ox = Math.max(0, Math.min(x1, c.right) - Math.max(x0, c.left)), oy = Math.max(0, Math.min(y1, c.bottom) - Math.max(y0, c.top));
+        visible -= (ox * oy) / area;
+      }
+      if (visible > 0.97) { best = spot; break; }
+      if (visible > bestScore) { bestScore = visible; best = spot; }
+    }
+    cat.group.position.copy(best);
+    dirty = true;
+  };
+  const relayout = () => { layout(); placeCat(); };
   layout();
-  const ro = new ResizeObserver(layout);
+  placeCat();
+  const settle = setTimeout(placeCat, 2500); // once the desklets are in place
+  const ro = new ResizeObserver(relayout);
   ro.observe(canvas);
 
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -592,7 +628,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   // pointing at the cat: only over the bare desktop (not windows, icons, panels)
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   const overCat = (e) => {
-    if (e.target.closest?.(".win, .dicon, .panel, .desklet, .ctx, button, a, input, select, textarea")) return false;
+    if (e.target.closest?.(".win, .dicon, #panel, .desklet, .ctx, button, a, input, select, textarea")) return false;
     const r = canvas.getBoundingClientRect();
     if (!r.width) return false;
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -628,6 +664,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   return {
     stop() {
       cancelAnimationFrame(raf);
+      clearTimeout(settle);
       ro.disconnect();
       removeEventListener("pointermove", onMove);
       removeEventListener("pointermove", onHover);
