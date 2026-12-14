@@ -1,18 +1,16 @@
-// Desklets (Cinnamon-style widgets on the desktop): GitHub contributions, recent
-// public activity, and the bench. Public data only: the daily counts that the
+// Desklets (Cinnamon-style widgets on the desktop): GitHub contributions and recent
+// public activity. Public data only: the daily counts that the
 // profile's honeycomb card already shows, and GitHub's public events feed.
 import { h, icon, esc } from "./util.js";
 
 const USER = "AndreiVladescu";
 const CONTRIB = `https://raw.githubusercontent.com/${USER}/${USER}/output/basalt-contributions.json`;
 const EVENTS = `https://api.github.com/users/${USER}/events/public?per_page=40`;
-const BENCH = new URL("../img/bench.svg", import.meta.url).href;
 const ORANGE = ["#262626", "#5b2c12", "#99461a", "#d4652a", "#ff9d57"];
 
 export const DESKLETS = {
   contrib: { name: "GitHub contributions", desc: "This year's total, two charts and the honeycomb calendar" },
   activity: { name: "Recent activity", desc: "Latest public GitHub events" },
-  bench: { name: "On the bench", desc: "A router on the probe station, LED blinking" },
 };
 
 const get = (k, d) => localStorage.getItem("desk." + k) ?? d;
@@ -98,9 +96,10 @@ function contribViews(d) {
 
 // ── desklet frame ───────────────────────────────────────────────────────────
 export function initDesklets(os) {
-  if (get("desklet", null) === "off") { set("dk.contrib", "off"); localStorage.removeItem("desk.desklet"); }
+  // v2 keys: earlier layouts (and an old "closed" flag that hid the calendar) start fresh
+  for (const k of Object.keys(localStorage)) if (/^desk\.(desklet|dk\.)/.test(k)) localStorage.removeItem(k);
   const wide = innerWidth >= 1100;
-  const on = (id) => get("dk." + id, wide ? "on" : "off") === "on";
+  const on = (id) => get("dk2." + id, wide ? "on" : "off") === "on";
   const live = {};
   const desktop = document.getElementById("desktop"), windows = document.getElementById("windows");
 
@@ -110,7 +109,7 @@ export function initDesklets(os) {
         link ? h("a", { href: link, target: "_blank", rel: "noopener", title: "Open on GitHub", "aria-label": "Open on GitHub", html: icon("external", 12) }) : null,
         h("button", { "aria-label": "Remove desklet", title: "Remove desklet", html: icon("close", 12), onclick: () => api.toggle(id, false) })),
       content);
-    const pos = JSON.parse(get("dk." + id + ".pos", "null") || "null");
+    const pos = JSON.parse(get("dk2." + id + ".pos", "null") || "null");
     if (pos && pos.x < innerWidth - 60 && pos.y < innerHeight - 80) { Object.assign(el.style, { left: pos.x + "px", top: pos.y + "px", right: "auto" }); el.dataset.placed = "1"; }
     let moved = false;
     el.addEventListener("pointerdown", (e) => {
@@ -127,7 +126,7 @@ export function initDesklets(os) {
       };
       const up = () => {
         removeEventListener("pointermove", move); removeEventListener("pointerup", up);
-        if (moved) { el.dataset.placed = "1"; set("dk." + id + ".pos", JSON.stringify({ x: el.offsetLeft, y: el.offsetTop })); }
+        if (moved) { el.dataset.placed = "1"; set("dk2." + id + ".pos", JSON.stringify({ x: el.offsetLeft, y: el.offsetTop })); }
       };
       addEventListener("pointermove", move); addEventListener("pointerup", up);
     });
@@ -166,7 +165,10 @@ export function initDesklets(os) {
           h("div", { class: "dk-row" }, tile("last30"), tile("months")),
           h("button", { class: "dk-click dk-cal", title: "Calendar: click to enlarge", onclick: () => bigView(v.calendar), html: v.calendar.small }));
         stack();
-      }).catch(() => body.replaceChildren(h("p", { class: "dk-dim" }, "Couldn't load the contributions right now.")));
+      }).catch(() => body.replaceChildren(
+        h("p", { class: "dk-dim" }, "Couldn't load the numbers right now; here's the calendar card instead."),
+        h("a", { class: "dk-click dk-cal", href: `https://github.com/${USER}`, target: "_blank", rel: "noopener" },
+          h("img", { src: `https://raw.githubusercontent.com/${USER}/${USER}/output/basalt-contributions.svg`, alt: "GitHub contributions honeycomb", style: "width:100%" }))));
       return el;
     },
     activity() {
@@ -191,16 +193,13 @@ export function initDesklets(os) {
       }).catch(() => list.replaceChildren(h("li", { class: "dk-dim" }, "GitHub's activity feed is unavailable right now (rate limit?).")));
       return el;
     },
-    bench() {
-      const img = h("img", { src: BENCH, alt: "Cartoon: a router board on a probe station with five probes on its debug header; its green LED blinks once a second", draggable: "false", width: 300, height: 198 });
-      return frame("bench", "On the bench", h("div", { class: "dk-benchimg" }, img), { width: 300 });
-    },
   };
 
   const api = {
+    list: DESKLETS,
     on,
     toggle(id, want) {
-      set("dk." + id, want ? "on" : "off");
+      set("dk2." + id, want ? "on" : "off");
       if (want && !live[id]) live[id] = make[id]();
       else if (!want && live[id]) { live[id].remove(); delete live[id]; }
       stack();

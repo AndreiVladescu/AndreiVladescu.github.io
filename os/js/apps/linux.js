@@ -40,16 +40,12 @@ export async function launchLinux(os) {
     term.loadAddon(fit);
     term.open(box);
     fit.fit();
-    term.writeln("\x1b[1;32m▌\x1b[0m Booting a \x1b[1mreal\x1b[0m Linux kernel inside your browser.");
-    term.writeln("\x1b[1;32m▌\x1b[0m v86 emulates an x86 PC in WebAssembly; the guest is Debian 12 (bookworm), kernel 6.1.");
-    term.writeln("\x1b[1;32m▌\x1b[0m Files stream in as they're used (~25 MB to boot). First boot takes ~30-60 s.\r\n");
-
     emulator = new V86({
       wasm_path: V + "v86/v86.wasm",
       bios: { url: V + "v86/seabios.bin" },
       vga_bios: { url: V + "v86/vgabios.bin" },
       bzimage_initrd_from_filesystem: true,
-      cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 quiet loglevel=3 tsc=reliable mitigations=off random.trust_cpu=on",
+      cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 loglevel=6 tsc=reliable mitigations=off random.trust_cpu=on",
       filesystem: { basefs: { url: VM + "debian-fs.json" }, baseurl: VM + "flat/" },
       memory_size: 512 * 1024 * 1024,
       vga_memory_size: 2 * 1024 * 1024,
@@ -67,7 +63,7 @@ export async function launchLinux(os) {
       const enc = new TextEncoder();
       const files = {
         "README.txt": `Hi! This is Debian 12 running in your browser (v86 emulates the PC).\n\n` +
-          `Try:  uname -a   xxd /bin/ls | head   file /usr/bin/*sh   apt install nmap   nmap -sV target.lab\n` +
+          `Try:  uname -a   xxd /bin/ls | head   file /usr/bin/*sh   nmap target.lab   apt install gdb\n` +
           `The rest of the site (projects, AI assistant) lives on the desktop behind this window.\n`,
         "about-andrei.md": os.fs.children.get("home").children.get("andrei").children.get("about-me.md").meta.content,
         "projects.txt": os.data.projects.map((p) => `${p.name}\n    ${p.desc}\n    ${p.repo ? "https://github.com/" + p.repo : ""}`).join("\n\n") + "\n",
@@ -94,7 +90,8 @@ export async function launchLinux(os) {
             booted = true;
             status("running · Debian 12 · i686 · 512 MB RAM · no internet", "on");
             const { cols, rows } = term;
-            emulator.serial0_send(`stty cols ${cols} rows ${rows}\n`);
+            // fit the guest's terminal to the window, then erase the echoed command line
+            emulator.serial0_send(`stty cols ${cols} rows ${rows}; printf '\\033[1A\\033[2K'\n`);
           }
         });
       }

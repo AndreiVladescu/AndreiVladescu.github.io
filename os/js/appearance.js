@@ -9,6 +9,7 @@ export const THEMES = {
 };
 export const BACKGROUNDS = {
   earth: { name: "Earth & Moon", desc: "Animated, NASA imagery" },
+  bench: { name: "Workbench", desc: "The Deco X55 on the probe station, toon-shaded" },
   honeycomb: { name: "Honeycomb", desc: "Basalt hexagons" },
   plain: { name: "Plain", desc: "Dark gradient, no animation" },
 };
@@ -21,8 +22,7 @@ export function initAppearance(os) {
     theme: get("theme", "sand"),
     bg: get("bg", "earth"),
   };
-  let earth = null;
-  const canvas = document.getElementById("wallpaper");
+  let canvas = document.getElementById("wallpaper");
 
   function applyTheme() {
     const t = THEMES[state.theme] || THEMES.sand;
@@ -33,19 +33,28 @@ export function initAppearance(os) {
     st.setProperty("--sel", `rgba(${r}, ${g}, ${b}, .30)`);
     st.setProperty("--sel-b", `rgba(${r}, ${g}, ${b}, .55)`);
   }
+  // animated backgrounds are three.js scenes, loaded when picked
+  const SCENES = { earth: async () => (await import("./wallpaper.js")).startEarth, bench: async () => (await import("./bench.js")).startBench };
+  let live = null, liveId = null, pending = 0;
   async function applyBg() {
-    document.body.dataset.bg = state.bg;
-    if (state.bg === "earth" && !earth) {
-      canvas.hidden = false;
-      try {
-        earth = await (await import("./wallpaper.js")).startEarth(canvas, {
-          isCovered: () => os.wm.windows.some((w) => !w.minimized && (w.state === "max" || os.wm.mobile)),
-        });
-        canvas.classList.add("on");
-      } catch (e) { console.warn("wallpaper:", e); canvas.hidden = true; document.body.dataset.bg = "plain"; }
-    } else if (state.bg !== "earth" && earth) {
-      earth.stop(); earth = null; canvas.classList.remove("on"); canvas.hidden = true;
-    }
+    const want = state.bg, my = ++pending;
+    document.body.dataset.bg = want;
+    if (liveId === want) return;
+    if (live) { live.stop(); live = null; liveId = null; canvas.classList.remove("on"); }
+    if (!SCENES[want]) { canvas.hidden = true; return; }
+    canvas.hidden = false;
+    try {
+      // a fresh canvas: a WebGL context can't be reused by the next renderer once disposed
+      const fresh = canvas.cloneNode(false);
+      canvas.replaceWith(fresh); canvas = fresh;
+      const start = await SCENES[want]();
+      const scene = await start(canvas, {
+        isCovered: () => os.wm.windows.some((w) => !w.minimized && (w.state === "max" || os.wm.mobile)),
+      });
+      if (my !== pending) { scene.stop(); return; }
+      live = scene; liveId = want;
+      canvas.classList.add("on");
+    } catch (e) { console.warn("wallpaper:", e); canvas.hidden = true; document.body.dataset.bg = "plain"; }
   }
 
   applyTheme();
@@ -75,7 +84,7 @@ export function launchSettings(os) {
         card("theme", id, t.name, "", `background: linear-gradient(135deg, #2b2b2b 55%, ${t.accent} 55%)`, a.state.theme === id, (v) => a.setTheme(v)))),
       h("h3", {}, "Background"),
       h("div", { class: "st-grid" }, ...Object.entries(BACKGROUNDS).map(([id, b]) =>
-        card("bg", id, b.name, b.desc, `background: ${id === "earth" ? "radial-gradient(circle at 70% 55%, #3a76c4 0 22%, #0e2140 23%, #05070b 40%)" : id === "honeycomb" ? "#0c0c0c url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0l14 8v16l-14 8L0 24V8z' fill='none' stroke='%23f07f3c' stroke-opacity='.5'/%3E%3C/svg%3E\")" : "linear-gradient(170deg, #20262a, #111415)"}`,
+        card("bg", id, b.name, b.desc, `background: ${id === "earth" ? "radial-gradient(circle at 70% 55%, #3a76c4 0 22%, #0e2140 23%, #05070b 40%)" : id === "bench" ? "radial-gradient(circle at 62% 58%, #6dff8e 0 2%, rgba(60,220,100,.35) 6%, transparent 16%), linear-gradient(160deg, transparent 0 38%, #1b1b1d 38% 70%, transparent 70%), linear-gradient(180deg, #2a1a10, #5a3a22)" : id === "honeycomb" ? "#0c0c0c url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48'%3E%3Cpath d='M14 0l14 8v16l-14 8L0 24V8z' fill='none' stroke='%23f07f3c' stroke-opacity='.5'/%3E%3C/svg%3E\")" : "linear-gradient(170deg, #20262a, #111415)"}`,
         a.state.bg === id, (v) => a.setBg(v)))),
       h("h3", {}, "Desklets"),
       ...Object.entries(DESKLETS).map(([id, d]) => h("label", { class: "st-row" },

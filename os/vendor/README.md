@@ -8,7 +8,7 @@ Bundled here (unmodified):
 | `v86/seabios.bin`, `v86/vgabios.bin` | [SeaBIOS](https://www.seabios.org/) and the VGA BIOS, as shipped in the v86 repository | v86 master | LGPL-3.0 |
 | `v86/buildroot-bzimage68.bin` | Linux 6.8.12 + Buildroot 2024.05.2 userland, the image v86 publishes for its demos (`https://i.copy.sh/buildroot-bzimage68.bin`) | 2024-08-31 build | GPL-2.0 (kernel, BusyBox) and others; sources: [kernel.org](https://cdn.kernel.org/pub/linux/kernel/v6.x/), [buildroot.org](https://buildroot.org/downloads/), build config in the [v86 repository](https://github.com/copy/v86/tree/master/tools/docker) |
 | `xterm/` | [xterm.js](https://github.com/xtermjs/xterm.js) + fit addon | 6.0.0 / 0.11.0 | MIT (`xterm/LICENSE`) |
-| `three/` | [three.js](https://github.com/mrdoob/three.js) core, STLLoader, OrbitControls | 0.187.0 | MIT (`three/LICENSE`) |
+| `three/` | [three.js](https://github.com/mrdoob/three.js) core, STLLoader, OrbitControls, OutlineEffect | 0.187.0 | MIT (`three/LICENSE`) |
 | `kicanvas/` | [KiCanvas](https://github.com/theacodes/kicanvas) KiCad viewer | kicanvas.org build | MIT (`kicanvas/LICENSE.md`) |
 
 Loaded from a CDN only when a visitor uses the feature:

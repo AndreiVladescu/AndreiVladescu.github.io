@@ -10,6 +10,8 @@ import { launchFiles } from "./apps/files.js";
 import { launchTerminal } from "./apps/terminal.js";
 import { launchDoom } from "./apps/doom.js";
 import { openText, openImage, openUrl, openInfo, openLocked } from "./apps/viewers.js";
+import { showMenu } from "./ctxmenu.js";
+import { BACKGROUNDS } from "./appearance.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -23,7 +25,8 @@ async function main() {
 
   const os = { data, profile, fs, kb };
   const icons = $("#icons");
-  os.wm = new WM($("#windows"), { leftReserve: () => icons.offsetWidth, onChange: () => panel.update() });
+  os.wm = new WM($("#windows"), { leftReserve: () => iconReserve(), onChange: () => panel.update() });
+  let iconReserve = () => 0;
 
   // ── apps ──
   const APPS = {
@@ -83,32 +86,189 @@ async function main() {
         open: () => os.openPath([...DESKTOP, name]) };
     }).filter(Boolean),
   ];
+  const godMode = () => localStorage.getItem("desk.iddqd") === "1";
+  const items = [];
   for (const it of entries) {
+    let dragged = false;
     const el = h("button", {
       class: `dicon${it.k === "locked" ? " k-locked" : ""}`, title: it.tip, "aria-label": it.name,
       ondblclick: it.open,
       onclick: () => {
+        if (dragged) { dragged = false; return; }
         icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
         el.classList.add("sel");
         if (matchMedia("(pointer: coarse)").matches) it.open();
       },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); it.open(); } },
     },
-      h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, "CONFIDENTIAL") : null),
+      h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, godMode() ? "IDDQD" : "CONFIDENTIAL") : null),
       h("span", { class: "dlabel" }, it.name));
-    if (it.k === "locked") { el.classList.add("corner"); $("#desktop").insertBefore(el, $("#windows")); }
-    else icons.append(el);
+    if (it.k === "locked" && godMode()) el.classList.add("god");
+    const item = { ...it, el, cell: null };
+    items.push(item);
+    icons.append(el);
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !icons.classList.contains("free") || e.pointerType === "touch") return;
+      const sx = e.clientX, sy = e.clientY, ox = el.offsetLeft, oy = el.offsetTop;
+      let moving = false;
+      const move = (ev) => {
+        if (!moving && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        if (!moving) { moving = true; el.classList.add("drag"); }
+        el.style.left = ox + ev.clientX - sx + "px";
+        el.style.top = oy + ev.clientY - sy + "px";
+      };
+      const up = () => {
+        removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+        if (!moving) return;
+        dragged = true; setTimeout(() => (dragged = false), 0);
+        el.classList.remove("drag");
+        const { cols, rows } = gridSize();
+        const c = Math.max(0, Math.min(cols - 1, Math.round((el.offsetLeft - GRID.x) / GRID.w)));
+        const r = Math.max(0, Math.min(rows - 1, Math.round((el.offsetTop - GRID.y) / GRID.h)));
+        const other = items.find((o) => o !== item && o.cell && o.cell[0] === c && o.cell[1] === r);
+        if (other) other.cell = item.cell; // swap places
+        item.cell = [c, r];
+        saveIcons();
+        placeIcons();
+      };
+      addEventListener("pointermove", move); addEventListener("pointerup", up);
+    });
   }
   $("#desktop").addEventListener("pointerdown", (e) => {
     if (!e.target.closest(".dicon")) icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
   });
-  const fitIcons = () => icons.style.setProperty("--rows", Math.max(3, Math.floor((icons.clientHeight - 12) / 102)));
-  new ResizeObserver(fitIcons).observe($("#desktop"));
+
+  // Icons sit on a grid: projects flow down from the top-left, Home and the confidential
+  // folder share the bottom-right corner. Dragged icons snap to the nearest cell (swapping
+  // with an icon already there); the layout is kept in this browser.
+  const GRID = { w: 100, h: 102, x: 6, y: 10 };
+  const ICONS_KEY = "desk.icons";
+  const gridSize = () => ({ cols: Math.max(2, Math.floor((icons.clientWidth - GRID.x * 2) / GRID.w)), rows: Math.max(3, Math.floor((icons.clientHeight - GRID.y * 2) / GRID.h)) });
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(ICONS_KEY) || "{}"); } catch {}
+  const saveIcons = () => {
+    saved = Object.fromEntries(items.filter((i) => i.cell).map((i) => [i.name, i.cell]));
+    localStorage.setItem(ICONS_KEY, JSON.stringify(saved));
+  };
+  os.arrangeIcons = () => { saved = {}; localStorage.removeItem(ICONS_KEY); items.forEach((i) => (i.cell = null)); placeIcons(); };
+  function placeIcons() {
+    const free = innerWidth >= 760;
+    icons.classList.toggle("free", free);
+    if (!free) { items.forEach((i) => { i.el.style.left = i.el.style.top = ""; }); return; }
+    const { cols, rows } = gridSize();
+    const taken = new Set(), key = (c, r) => c + "," + r;
+    const take = (i, c, r) => { i.cell = [c, r]; taken.add(key(c, r)); };
+    const nearest = (c, r) => {
+      for (let d = 0; d < cols + rows; d++)
+        for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), Math.abs(dc) - d]) {
+          const cc = c + dc, rr = r + dr;
+          if (cc >= 0 && rr >= 0 && cc < cols && rr < rows && !taken.has(key(cc, rr))) return [cc, rr];
+        }
+      return [0, 0];
+    };
+    const pinned = { Home: [cols - 2, rows - 1], [CONFIDENTIAL]: [cols - 1, rows - 1] };
+        // saved positions first, then the corner pair, then everything else in column order
+    for (const i of items) { const w = saved[i.name]; i.cell = null; if (w) take(i, ...nearest(Math.min(w[0], cols - 1), Math.min(w[1], rows - 1))); }
+    for (const i of items) if (!i.cell && pinned[i.name]) take(i, ...nearest(...pinned[i.name]));
+    let n = 0;
+    for (const i of items) {
+      if (i.cell) continue;
+      while (taken.has(key(Math.floor(n / rows), n % rows))) n++;
+      take(i, Math.floor(n / rows), n % rows);
+    }
+    for (const i of items) Object.assign(i.el.style, { left: GRID.x + i.cell[0] * GRID.w + "px", top: GRID.y + i.cell[1] * GRID.h + "px" });
+  }
+  // new windows open to the right of the icons in the left half of the screen
+  iconReserve = () => {
+    if (!icons.classList.contains("free")) return 0;
+    const half = gridSize().cols / 2;
+    const used = items.filter((i) => i.cell && i.cell[0] < half).map((i) => i.cell[0] + 1);
+    return used.length ? GRID.x + Math.max(...used) * GRID.w : 0;
+  };
+  placeIcons();
+  new ResizeObserver(placeIcons).observe($("#desktop"));
 
   initAppearance(os);
   const panel = buildPanel(os, APPS);
   const menu = buildMenu(os, APPS);
   os.menu = menu;
+
+  // ── right-click menus ──
+  // The browser's menu ("Save page as…") is replaced on the desktop, icons, desklets, the
+  // panel and window title bars. Inside windows, text fields, selections and links keep the
+  // browser's menu, and Shift+right-click always gives it.
+  const SITE_REPO = "https://github.com/AndreiVladescu/AndreiVladescu.github.io";
+  const desktopMenu = () => [
+    { label: "Open Terminal", icon: "terminal", hint: "Ctrl+Alt+T", action: () => os.openApp("terminal") },
+    { label: "Open Files", icon: "files", hint: "Super+E", action: () => os.openApp("files") },
+    { label: "Ask the assistant", icon: "spark", action: () => os.openApp("assistant") },
+    { label: "Boot the Linux VM", icon: "linux", action: () => os.openApp("linux") },
+    "-",
+    { label: "Change background", icon: "image", sub: Object.entries(BACKGROUNDS).map(([id, b]) =>
+      ({ label: b.name, radio: true, checked: os.appearance.state.bg === id, action: () => os.appearance.setBg(id) })) },
+    { label: "Desklets", icon: "grid", sub: Object.entries(os.appearance.desklets.list).map(([id, d]) =>
+      ({ label: d.name, checked: os.appearance.desklets.on(id), action: () => os.appearance.desklets.toggle(id, !os.appearance.desklets.on(id)) })) },
+    { label: "Arrange icons", icon: "desktop", action: () => os.arrangeIcons(), disabled: !icons.classList.contains("free") },
+    { label: "Show desktop", icon: "min", hint: "Super+D", action: () => os.wm.showDesktop() },
+    "-",
+    { label: "System Settings", icon: "settings", action: () => os.openApp("settings") },
+    { label: "View this site's source", icon: "github", action: () => window.open(SITE_REPO, "_blank", "noopener") },
+  ];
+  const iconMenu = (it) => {
+    const node = it.name === "Home" ? null : desktopNode.children.get(it.name);
+    const p = node?.meta?.project;
+    return [
+      { label: "Open", icon: "folder", action: it.open },
+      it.k === "locked" ? { label: "Try a passphrase…", icon: "lock", action: it.open } : null,
+      p?.repo ? { label: "Open on GitHub", icon: "github", action: () => window.open("https://github.com/" + p.repo, "_blank", "noopener") } : null,
+      p ? { label: "Ask the assistant about it", icon: "spark", action: () => os.openApp("assistant", { question: `Tell me about ${p.title}` }) } : null,
+      it.name !== "Home" ? { label: "Show in Files", icon: "files", action: () => launchFiles(os, { path: DESKTOP }) } : null,
+      "-",
+      { label: "Arrange icons", icon: "desktop", action: () => os.arrangeIcons(), disabled: !icons.classList.contains("free") },
+    ];
+  };
+  const windowMenu = (w) => [
+    w.dialog ? null : { label: "Minimise", icon: "min", action: () => os.wm.minimize(w) },
+    w.dialog ? null : { label: w.state === "max" ? "Restore" : "Maximise", icon: "max", action: () => os.wm.toggleMax(w) },
+    w.dialog || os.wm.mobile ? null : { label: "Tile left", icon: "back", hint: "Super+←", action: () => os.wm.snap(w, "left") },
+    w.dialog || os.wm.mobile ? null : { label: "Tile right", icon: "fwd", hint: "Super+→", action: () => os.wm.snap(w, "right") },
+    w.dialog ? null : "-",
+    { label: "Close", icon: "close", hint: "Alt+F4", action: () => os.wm.close(w) },
+  ];
+  document.addEventListener("contextmenu", (e) => {
+    if (e.shiftKey) return;
+    const t = e.target;
+    if (t.closest?.("input, textarea, select, [contenteditable]")) return;
+    const bar = t.closest(".win-bar"), win = t.closest(".win");
+    let menuItems = null;
+    if (bar) menuItems = windowMenu(os.wm.windows.find((w) => w.el === win) || os.wm.focused);
+    else if (win || t.closest(".ctx")) return; // apps keep the browser's menu (copy, links, images)
+    else if (t.closest(".dicon")) {
+      const it = iconByEl(t.closest(".dicon"));
+      icons.querySelectorAll(".dicon.sel").forEach((x) => x.classList.remove("sel"));
+      it.el.classList.add("sel");
+      menuItems = iconMenu(it);
+    } else if (t.closest(".desklet")) {
+      const dk = t.closest(".desklet"), id = [...dk.classList].find((c) => c.startsWith("dk-") && os.appearance.desklets.list[c.slice(3)])?.slice(3);
+      if (t.closest("a") && !t.closest(".dk-bar")) return;
+      menuItems = [
+        { label: "Open on GitHub", icon: "github", action: () => window.open("https://github.com/AndreiVladescu", "_blank", "noopener") },
+        id ? { label: "Remove this desklet", icon: "close", action: () => os.appearance.desklets.toggle(id, false) } : null,
+        { label: "Desklet settings", icon: "settings", action: () => os.openApp("settings") },
+      ];
+    } else if (t.closest("#panel")) {
+      menuItems = [
+        { label: "Show desktop", icon: "desktop", hint: "Super+D", action: () => os.wm.showDesktop() },
+        { label: "Lock screen", icon: "lock", hint: "Super+L", action: () => os.lock() },
+        "-",
+        { label: "System Settings", icon: "settings", action: () => os.openApp("settings") },
+      ];
+    } else if (t.closest("#desktop")) menuItems = desktopMenu();
+    if (!menuItems) return;
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, menuItems);
+  });
+  const iconByEl = (el) => items.find((i) => i.el === el);
 
   // ── keybindings (Cinnamon defaults, where a browser lets a page have them) ──
   let superAlone = false;
@@ -154,12 +314,12 @@ async function main() {
 
   // ── first windows ──
   document.body.classList.add("up");
-  const W = os.wm.W, H = os.wm.H, left = icons.offsetWidth;
+  const W = os.wm.W, H = os.wm.H, left = iconReserve();
   const roomRight = W >= 1400 && (os.appearance.desklets.on("contrib") || os.appearance.desklets.on("activity")) ? 420 : 0;
   launchBrowser(os, W >= 760 ? { url: "classic/", pos: { x: left + 14, y: 14 }, size: { w: Math.min(1240, W - left - 28 - roomRight), h: H - 28 } } : { url: "classic/" });
   if (W >= 1500) {
     const tw = 700, th = 440;
-    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - (roomRight ? roomRight + 16 : 130), y: H - th - 24 } }); // clear of the desklets and the corner folder
+    launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - (roomRight ? roomRight + 16 : 230), y: H - th - 24 } }); // clear of the desklets and the corner icons
   }
   const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   if (deep) {

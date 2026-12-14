@@ -7,6 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 V86="${1:?path to a v86 checkout}"
 OUT="$HERE/../../os/vm/debian"
+rm -rf "$OUT/flat" "$OUT/debian-fs.json"
 TMP="$(mktemp -d)"
 docker build --platform linux/386 -t local/webvm-debian "$HERE"
 docker rm -f webvm-export >/dev/null 2>&1 || true

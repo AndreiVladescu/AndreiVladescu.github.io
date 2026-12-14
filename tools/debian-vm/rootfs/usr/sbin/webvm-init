@@ -2,16 +2,22 @@
 # PID 1 for the browser VM: no systemd (too slow under emulation), just mounts,
 # a hostname, the practice lab, and a root shell on the serial console.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=xterm-256color LANG=C.UTF-8
-mount -t proc proc /proc; mount -t sysfs sys /sys
-mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
-mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /dev/shm; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /tmp
+ok() { printf '[\e[1;32m  OK  \e[0m] %s\n' "$*"; }
+# the initramfs may already have mounted some of these
+{ mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev; mkdir -p /dev/pts /dev/shm
+  mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /dev/shm; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /tmp; } 2>/dev/null
 ln -sf /proc/self/fd /dev/fd 2>/dev/null
+dmesg -n 1
+ok "Mounted /proc, /sys, /dev, /run and /tmp."
 hostname workbench
 [ -s /etc/hosts ] && grep -q target.lab /etc/hosts || printf '127.0.0.1 localhost\n127.0.1.1 workbench\n10.13.37.1 workbench.lab\n10.13.37.20 target.lab target\n' > /etc/hosts
-dmesg -n 1
+ok "Set hostname to <workbench>."
 ip link set lo up
-/usr/local/bin/lab-up >/dev/null 2>&1 &
-echo "WEBVM_READY"
+ok "Brought up loopback interface lo."
+/usr/local/bin/lab-up >/dev/null 2>&1
+ok "Started practice lab on lab0 (target.lab, 10.13.37.20)."
+ok "Reached target Multi-User System."
+printf '\nDebian GNU/Linux 12 workbench ttyS0\n\n'
 while true; do
   setsid -c /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1
   echo "(shell exited; starting a new one)" >/dev/ttyS0
