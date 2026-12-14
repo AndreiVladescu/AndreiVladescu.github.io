@@ -1,10 +1,12 @@
 // Web browser window. Same-origin pages (this site and the project write-ups,
-// which all live on andreivladescu.github.io) load inside; anything else opens
-// in a real tab, since most sites refuse to be framed.
+// which all live on andreivladescu.github.io) load inside, and so do YouTube and Vimeo
+// videos, through their embeddable players. Anything else opens in a real tab, since
+// most sites refuse to be framed.
 import { h, icon, openExternal, sameOrigin } from "../util.js";
 
 export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
-  const iframe = h("iframe", { class: "br-frame", title: "Web page", referrerpolicy: "strict-origin-when-cross-origin" });
+  const iframe = h("iframe", { class: "br-frame", title: "Web page", referrerpolicy: "strict-origin-when-cross-origin",
+    allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "" });
   const addr = h("input", { class: "br-addr", spellcheck: "false", "aria-label": "Address", autocomplete: "off" });
   const lock = h("span", { class: "br-lock", title: "Served over HTTPS", html: icon("lock", 12) });
   const bar = h("div", { class: "br-bar" },
@@ -20,8 +22,9 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
 
   const win = os.wm.open({ title: "Web — Andrei Vladescu", icon: "globe", app: "browser", body, pos, size });
 
+  let shown = null; // the address typed for an embedded player (its frame shows the player URL)
   function current() {
-    try { return iframe.contentWindow.location.href; } catch { return iframe.src; }
+    try { return iframe.contentWindow.location.href; } catch { return shown || iframe.src; }
   }
   function hist(d) { try { iframe.contentWindow.history.go(d); } catch { /* cross-origin */ } }
   function reload() { try { iframe.contentWindow.location.reload(); } catch { iframe.src = iframe.src; } }
@@ -37,6 +40,15 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
       target = "https://duckduckgo.com/?q=" + encodeURIComponent(input);
     }
     if (isDesktop(target)) { os.notify("Already here", "That address is this desktop."); return; }
+    const player = embeddable(target);
+    if (player) {
+      progress.classList.add("on");
+      iframe.src = player;
+      shown = target;
+      addr.value = target;
+      os.wm.setTitle(win, `Web — ${new URL(target).host.replace(/^www\./, "")}`);
+      return;
+    }
     if (!sameOrigin(target)) {
       openExternal(target);
       os.notify("Opened in a new tab", new URL(target).host + " can't be shown inside this window.", "external");
@@ -46,13 +58,31 @@ export function launchBrowser(os, { url = "classic/", pos, size } = {}) {
     iframe.src = target;
   }
 
+  // video sites that allow their players to be embedded
+  function embeddable(u) {
+    let x;
+    try { x = new URL(u); } catch { return null; }
+    const host = x.hostname.replace(/^(www|m|music)\./, "");
+    const yt = (id, list) => `https://www.youtube-nocookie.com/embed/${id || "videoseries"}?autoplay=1&rel=0${list ? "&list=" + encodeURIComponent(list) : ""}` +
+      (x.searchParams.get("t") ? "&start=" + parseInt(x.searchParams.get("t"), 10) : "");
+    if (host === "youtu.be") return yt(x.pathname.slice(1).split("/")[0]);
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      if (x.pathname === "/watch" && x.searchParams.get("v")) return yt(x.searchParams.get("v"), x.searchParams.get("list"));
+      const m = x.pathname.match(/^\/(shorts|embed|live)\/([\w-]{6,})/);
+      if (m) return yt(m[2]);
+      if (x.pathname === "/playlist" && x.searchParams.get("list")) return yt(null, x.searchParams.get("list"));
+    }
+    if (host === "vimeo.com") { const id = x.pathname.match(/^\/(\d+)/)?.[1]; if (id) return `https://player.vimeo.com/video/${id}?autoplay=1`; }
+    return null;
+  }
   const isDesktop = (u) => { const x = new URL(u, location.href); return x.origin === location.origin && (x.pathname === "/" || x.pathname === "/index.html"); };
 
   iframe.addEventListener("load", () => {
     progress.classList.remove("on");
     let doc;
     try { doc = iframe.contentDocument; } catch { doc = null; }
-    if (!doc) { addr.value = iframe.src; return; }
+    if (!doc) { addr.value = shown || iframe.src; return; }
+    shown = null;
     addr.value = iframe.contentWindow.location.href;
     os.wm.setTitle(win, `Web — ${doc.title || iframe.contentWindow.location.pathname}`);
     // Links to other sites open in a new tab; links back to "/" would nest the desktop.

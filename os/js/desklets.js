@@ -52,7 +52,7 @@ export function honeycomb(days, { r = 4.2, gap = 0.7, labels = false } = {}) {
     const k = i + first, col = Math.floor(k / 7), row = k % 7;
     cols = col + 1;
     const cx = left + r + col * w, cy = top + hh / 2 + row * hh + (col % 2 ? hh / 2 : 0);
-    cells += `<polygon points="${hex(cx, cy)}" fill="${ORANGE[lvl(n)]}"><title>${n} contribution${n === 1 ? "" : "s"} · ${dayLabel(date)}</title></polygon>`;
+    cells += `<polygon points="${hex(cx, cy)}" fill="${ORANGE[lvl(n)]}" data-k="day:${date}"><title>${n} contribution${n === 1 ? "" : "s"} · ${dayLabel(date)}</title></polygon>`;
     const m = day(date).getMonth();
     if (labels && row === 0 && m !== lastMonth) { months += `<text x="${cx - r}" y="10" class="ax">${MONTHS[m]}</text>`; lastMonth = m; }
   });
@@ -61,7 +61,7 @@ export function honeycomb(days, { r = 4.2, gap = 0.7, labels = false } = {}) {
   return `<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" class="hc" role="img" aria-label="Contribution calendar">${months}${days3}${cells}</svg>`;
 }
 
-/** Bar chart. items: [[label, value, tooltip]] */
+/** Bar chart. items: [[label, value, tooltip, key]]; the key ("day:…"/"month:…") makes a bar clickable. */
 export function bars(items, { w = 160, h = 46, labels = false, every = 1 } = {}) {
   const max = Math.max(1, ...items.map((i) => i[1]));
   const padL = labels ? 30 : 0, padB = labels ? 16 : 0, padT = labels ? 8 : 2;
@@ -73,19 +73,21 @@ export function bars(items, { w = 160, h = 46, labels = false, every = 1 } = {})
       out += `<line x1="${padL}" x2="${w}" y1="${y}" y2="${y}" class="grid"/><text x="${padL - 4}" y="${y + 3}" class="ax" text-anchor="end">${Math.round(max * f)}</text>`;
     }
   }
-  items.forEach(([label, v, tip], i) => {
+  items.forEach(([label, v, tip, key], i) => {
     const bh = Math.max(v ? 1.5 : 0.8, (h - padT - padB) * (v / max));
     const x = padL + i * bw + bw * 0.14, y = h - padB - bh;
-    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${v ? ORANGE[3] : "#333"}"><title>${esc(tip)}</title></rect>`;
+    // a full-height hit area, so short bars are easy to click
+    if (key) out += `<rect x="${(padL + i * bw).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${h - padT - padB}" fill="transparent" data-k="${key}"><title>${esc(tip)}</title></rect>`;
+    out += `<rect${key ? ` data-k="${key}"` : ""} x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${v ? ORANGE[3] : "#333"}"><title>${esc(tip)}</title></rect>`;
     if (labels && i % every === 0) out += `<text x="${(x + bw * 0.36).toFixed(1)}" y="${h - 4}" class="ax" text-anchor="middle">${esc(label)}</text>`;
   });
   return `<svg viewBox="0 0 ${w} ${h}" class="bars" role="img">${out}</svg>`;
 }
 
 function contribViews(d) {
-  const last30 = d.days.slice(-30).map(([date, n]) => [String(day(date).getDate()), n, `${n} on ${dayLabel(date)}`]);
-  const months = d.months.map(([ym, n]) => { const m = +ym.slice(5) - 1; return [MONTHS[m][0], n, `${fmt(n)} in ${MONTHS[m]} ${ym.slice(0, 4)}`]; });
-  const monthsL = d.months.map(([ym, n]) => { const m = +ym.slice(5) - 1; return [MONTHS[m], n, `${fmt(n)} in ${MONTHS[m]} ${ym.slice(0, 4)}`]; });
+  const last30 = d.days.slice(-30).map(([date, n]) => [String(day(date).getDate()), n, `${n} on ${dayLabel(date)}`, "day:" + date]);
+  const months = d.months.map(([ym, n]) => { const m = +ym.slice(5) - 1; return [MONTHS[m][0], n, `${fmt(n)} in ${MONTHS[m]} ${ym.slice(0, 4)}`, "month:" + ym]; });
+  const monthsL = d.months.map(([ym, n]) => { const m = +ym.slice(5) - 1; return [MONTHS[m], n, `${fmt(n)} in ${MONTHS[m]} ${ym.slice(0, 4)}`, "month:" + ym]; });
   const sum30 = last30.reduce((a, b) => a + b[1], 0);
   return {
     last30: { title: "Last 30 days", sub: `${fmt(sum30)} contributions`, small: bars(last30, { w: 170, h: 44 }), big: bars(last30, { w: 760, h: 300, labels: true, every: 3 }) },
@@ -145,11 +147,21 @@ export function initDesklets(os) {
     }
   }
 
-  function bigView(v) {
-    os.wm.open({ title: `Contributions: ${v.title}`, icon: "github", app: "viewer", size: { w: 840, h: 460 },
-      body: h("div", { class: "dk-big" }, h("h2", {}, v.title), h("p", {}, v.sub), h("div", { class: "dk-chart", html: v.big }),
-        h("p", { class: "dk-note" }, "Hover for details. Public and private contributions (counts only), as on ",
-          h("a", { href: `https://github.com/${USER}`, target: "_blank", rel: "noopener" }, "the GitHub profile"), ".")) });
+  function bigView(v, data, pick) {
+    const detail = h("div", { class: "dk-detail" }, h("p", { class: "dk-dim" }, v.title === "Per month" ? "Click a month to see what happened in it." : "Click a day to see what happened on it."));
+    const chart = h("div", { class: "dk-chart", html: v.big });
+    const select = (key) => {
+      chart.querySelectorAll(".sel").forEach((e) => e.classList.remove("sel"));
+      chart.querySelectorAll(`[data-k="${key}"]`).forEach((e) => e.classList.add("sel"));
+      renderSummary(detail, key, data);
+    };
+    chart.addEventListener("click", (e) => { const k = e.target.closest?.("[data-k]")?.dataset.k; if (k) select(k); });
+    os.wm.open({ title: `Contributions: ${v.title}`, icon: "github", app: "viewer", size: { w: 860, h: 640 },
+      body: h("div", { class: "dk-big" }, h("h2", {}, v.title), h("p", {}, v.sub), chart, detail,
+        h("p", { class: "dk-note" }, "Counts include private work, as on ",
+          h("a", { href: `https://github.com/${USER}`, target: "_blank", rel: "noopener" }, "the GitHub profile"),
+          "; the details list public activity only.")) });
+    if (pick) select(pick);
   }
 
   const make = {
@@ -158,12 +170,13 @@ export function initDesklets(os) {
       const el = frame("contrib", "GitHub contributions", body, { width: 380, link: `https://github.com/${USER}` });
       cachedJSON(CONTRIB, "gh.contrib", 30 * 60e3).then((d) => {
         const v = contribViews(d);
-        const tile = (key) => h("button", { class: "dk-click dk-tile", title: `${v[key].title}: click to enlarge`, onclick: () => bigView(v[key]) },
+        const tile = (key) => h("button", { class: "dk-click dk-tile", title: `${v[key].title}: click to enlarge`, onclick: () => bigView(v[key], d) },
           h("span", { class: "dk-cap" }, v[key].title), h("span", { html: v[key].small }));
         body.replaceChildren(
           h("div", { class: "dk-head" }, h("b", {}, fmt(d.ytd_total)), h("span", {}, `contributions in ${d.year}`)),
           h("div", { class: "dk-row" }, tile("last30"), tile("months")),
-          h("button", { class: "dk-click dk-cal", title: "Calendar: click to enlarge", onclick: () => bigView(v.calendar), html: v.calendar.small }));
+          h("button", { class: "dk-click dk-cal", title: "Calendar: click a day for its summary", html: v.calendar.small,
+            onclick: (e) => bigView(v.calendar, d, e.target.closest?.("[data-k]")?.dataset.k) }));
         stack();
       }).catch(() => body.replaceChildren(
         h("p", { class: "dk-dim" }, "Couldn't load the numbers right now; here's the calendar card instead."),
@@ -209,6 +222,88 @@ export function initDesklets(os) {
   stack();
   addEventListener("resize", stack);
   return api;
+}
+
+// ── what happened on a day / in a month (public activity only) ────────────────
+const pad2 = (n) => String(n).padStart(2, "0");
+function rangeOf(key) {
+  const [kind, v] = key.split(":");
+  if (kind === "day") return { from: v, to: v, label: dayLabel(v) };
+  const [y, m] = v.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return { from: `${v}-01`, to: `${v}-${pad2(last)}`, label: `${MONTHS[m - 1]} ${y}`, month: true };
+}
+async function ghSearch(kind, q) {
+  const key = `gh.s.${kind}.${q}`;
+  try { const c = JSON.parse(sessionStorage.getItem(key) || "null"); if (c) return c; } catch {}
+  const r = await fetch(`https://api.github.com/search/${kind}?q=${encodeURIComponent(q)}&per_page=100&sort=${kind === "commits" ? "author-date" : "created"}&order=desc`,
+    { headers: { Accept: "application/vnd.github+json" } });
+  if (r.status === 403 || r.status === 429) throw new Error("limit");
+  if (!r.ok) throw new Error(String(r.status));
+  const d = await r.json();
+  const out = { total: d.total_count, items: d.items };
+  try { sessionStorage.setItem(key, JSON.stringify(out)); } catch {}
+  return out;
+}
+let summarySeq = 0;
+async function renderSummary(el, key, data) {
+  const seq = ++summarySeq;
+  const R = rangeOf(key);
+  const inRange = (date) => date >= R.from && date <= R.to;
+  const days = data.days.filter(([d]) => inRange(d));
+  const total = days.reduce((a, [, n]) => a + n, 0), active = days.filter(([, n]) => n > 0).length;
+  const head = h("div", { class: "dk-dhead" }, h("b", {}, fmt(total)), ` contribution${total === 1 ? "" : "s"} ${R.month ? "in" : "on"} ${R.label}`,
+    R.month ? h("span", { class: "dk-dim" }, ` · ${active} active day${active === 1 ? "" : "s"}`) : null);
+  el.replaceChildren(head, h("p", { class: "dk-dim" }, "Looking up public activity…"));
+  const range = R.from === R.to ? R.from : `${R.from}..${R.to}`;
+  let commits, issues, events = [];
+  try {
+    [commits, issues] = await Promise.all([ghSearch("commits", `author:${USER} author-date:${range}`), ghSearch("issues", `author:${USER} created:${range}`)]);
+    const evs = await cachedJSON(EVENTS.replace("per_page=40", "per_page=100"), "gh.events100", 10 * 60e3).catch(() => []);
+    events = evs.filter((e) => inRange(e.created_at.slice(0, 10)) && !/Push|PullRequest$|Issues$|IssueComment/.test(e.type)).map(describe).filter(Boolean);
+  } catch (e) {
+    if (seq !== summarySeq) return;
+    el.replaceChildren(head, h("p", { class: "dk-dim" }, e.message === "limit"
+      ? "GitHub's search allows only a few lookups a minute without signing in. Try this one again in a minute."
+      : "Couldn't reach GitHub's search right now."));
+    return;
+  }
+  if (seq !== summarySeq) return;
+  const blocks = [];
+  // commits, grouped by repository
+  const byRepo = new Map();
+  for (const c of commits.items) {
+    const repo = c.repository.full_name;
+    if (!byRepo.has(repo)) byRepo.set(repo, []);
+    byRepo.get(repo).push(c);
+  }
+  if (byRepo.size) {
+    blocks.push(h("h3", {}, `Public commits · ${fmt(commits.total)}${commits.total > commits.items.length ? ` (latest ${commits.items.length} shown)` : ""}`));
+    for (const [repo, cs] of [...byRepo].sort((a, b) => b[1].length - a[1].length)) {
+      const short = repo.replace(new RegExp("^" + USER + "/"), "");
+      blocks.push(h("div", { class: "dk-repo" },
+        h("a", { href: `https://github.com/${repo}`, target: "_blank", rel: "noopener" }, h("b", {}, short)), h("span", { class: "dk-dim" }, ` · ${cs.length} commit${cs.length === 1 ? "" : "s"}`),
+        h("ul", {}, ...cs.slice(0, 4).map((c) => h("li", {},
+          h("a", { href: c.html_url, target: "_blank", rel: "noopener" }, c.commit.message.split("\n")[0].slice(0, 110)),
+          R.month ? h("span", { class: "dk-dim" }, " · " + new Date(c.commit.author.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : null)),
+          cs.length > 4 ? h("li", { class: "dk-dim" }, `…and ${cs.length - 4} more`) : null)));
+    }
+  }
+  if (issues.items.length) {
+    blocks.push(h("h3", {}, "Pull requests and issues"));
+    blocks.push(h("ul", {}, ...issues.items.slice(0, 8).map((i) => h("li", {},
+      h("span", { class: "dk-dim" }, i.pull_request ? "PR " : "Issue "),
+      h("a", { href: i.html_url, target: "_blank", rel: "noopener" }, i.title),
+      h("span", { class: "dk-dim" }, " · " + i.repository_url.split("/").slice(-2).join("/"))))));
+  }
+  if (events.length) {
+    blocks.push(h("h3", {}, "Other activity"));
+    blocks.push(h("ul", {}, ...events.slice(0, 8).map((it) => h("li", {}, h("a", { href: it.url, target: "_blank", rel: "noopener", html: it.html })))));
+  }
+  if (!blocks.length) blocks.push(h("p", { class: "dk-dim" }, total
+    ? "None of it is public: work in private repositories counts toward the total but isn't listed."
+    : "Nothing that day."));
+  el.replaceChildren(head, ...blocks);
 }
 
 const e8601 = (t) => new Date(t).toISOString();

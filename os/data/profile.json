@@ -1,5 +1,5 @@
 {
-  "_note": "Hand-written, PUBLIC facts only. Everything here is shown to visitors and given to the in-browser assistant. Do not add anything you would not put on the website.",
+  "_note": "Hand-written, PUBLIC facts only. Everything here is shown to visitors and given to the in-browser assistant. Do not add anything you would not put on the website. 'about' (third person) feeds the assistant; 'about_me' (first person) is about-me.md.",
   "name": "Andrei Vladescu",
   "tagline": "Hardware security · Embedded systems · Reverse engineering",
   "about": [
@@ -10,6 +10,15 @@
     "He has published research at IEEE conferences on IoT network security (moving target defence) and on handheld synthetic aperture radar for through-the-wall imaging.",
     "On a Hikvision DS-KH6320-WTE1 indoor intercom tablet he gained root access and then ran DOOM and a Minecraft server on it.",
     "He ported Linux kernel 7 to a Kindle 8 e-reader, with help from Claude, so the Kindle can be used as a DIY single-board computer."
+  ],
+  "about_me": [
+    "I work on hardware security, embedded systems and reverse engineering.",
+    "I take consumer and IoT devices apart (video intercoms, routers, smart TVs, e-readers, laser rangefinders), extract and analyse their firmware, and look for vulnerabilities. The write-ups are on this site and on GitHub.",
+    "I also design electronics in KiCad: an open-source PLC (LibrePLC32), a dock for the ESP32 Bit Pirate firmware, and a CanSat satellite for a student competition.",
+    "I build robots: SPECTRA, a six-legged hexapod with autonomous gait control, and Sentinel, a remote weapon station with autonomous targeting.",
+    "I've published research at IEEE conferences on IoT network security (moving target defence) and on handheld synthetic aperture radar for through-the-wall imaging.",
+    "On a Hikvision DS-KH6320-WTE1 indoor intercom tablet, I got root access and then ran DOOM and a Minecraft server on it.",
+    "I ported Linux kernel 7 to a Kindle 8 e-reader, with help from Claude, so the Kindle can be used as a DIY single-board computer."
   ],
   "contact": [
     {

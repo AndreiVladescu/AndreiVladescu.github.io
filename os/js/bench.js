@@ -201,8 +201,12 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   board.add(box(sw, sprH, 0.06, thin(toon(0x101011)), scx, top, SPR.z1));
   board.add(box(0.06, sprH, sd, thin(toon(0x101011)), SPR.x0, top, scz));
   board.add(box(0.06, sprH, sd, thin(toon(0x101011)), SPR.x1, top, scz));
-  board.add(box(sw - 1.6, 0.07, sd - 1.6, thin(toon(0x1d1d1f)), scx - 0.2, top + sprH, scz)); // raised plateau
-  for (const dx of [-0.32, 0.32]) board.add(box(0.22, 0.12, sd - 0.5, thin(toon(0x202022)), 4.9 + dx, top + sprH, scz)); // the channel
+  // the router's heatsink: a row of black fins on the spreader, clear of the corner screws
+  {
+    const finMat = thin(toon(0x1c1c1e), 0.0022), x0 = SPR.x0 + 1.75, x1 = SPR.x1 - 1.45, n = 13;
+    board.add(box(x1 - x0 + 0.5, 0.12, sd - 1.0, thin(toon(0x19191b)), (x0 + x1) / 2, top + sprH, scz)); // fin base
+    for (let i = 0; i < n; i++) board.add(box(0.13, 1.25, sd - 1.3, finMat, x0 + (i * (x1 - x0)) / (n - 1), top + sprH + 0.12, scz));
+  }
   const nut = cyl(0.42, 0.42, 0.28, toon(0xb8bcc2), 6);
   nut.position.set(SPR.x0 + 0.9, top + sprH + 0.14, SPR.z0 + 0.9);
   board.add(nut);
@@ -215,20 +219,21 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     board.add(s);
   }
 
-  // dual white RJ45 jack on the left edge, with port LEDs
+  // three-port white RJ45 block on the left edge, with port LEDs
   const white = toon(0xe9e7e0);
-  const rj = box(2.8, 1.4, 3.6, white, -6.0, top, -2.6);
+  const rj = box(2.8, 1.4, 5.3, white, -6.0, top, -2.45);
   board.add(rj);
   const dark = toon(0x0c0c0c);
-  for (const z of [-3.45, -1.75]) {
+  const ETH_Z = -2.45; // the plugged port: the middle one
+  for (const z of [-4.15, -2.45, -0.75]) {
     board.add(box(0.2, 0.95, 1.25, noOutline(dark), -7.32, top + 0.2, z));
     board.add(box(0.05, 0.16, 0.22, noOutline(toon(0x37d35a, { emissive: 0x1a6b2a })), -7.42, top + 1.14, z - 0.42));
     board.add(box(0.05, 0.16, 0.22, noOutline(toon(0xf0a030, { emissive: 0x6b4010 })), -7.42, top + 1.14, z + 0.42));
   }
   // the Ethernet plug: clear body inside the port, black boot, black cable
-  board.add(box(0.9, 0.82, 1.12, toon(0xcfd6d8, { transparent: true, opacity: 0.85 }), -7.75, top + 0.26, -1.75));
-  board.add(box(1.5, 1.0, 1.25, toon(0x151515), -8.9, top + 0.18, -1.75));
-  board.add(rod(V(-9.6, top + 0.68, -1.75), V(-10.6, top + 0.68, -1.75), 0.36, toon(0x151515), 16, 0.3));
+  board.add(box(0.9, 0.82, 1.12, toon(0xcfd6d8, { transparent: true, opacity: 0.85 }), -7.75, top + 0.26, ETH_Z));
+  board.add(box(1.5, 1.0, 1.25, toon(0x151515), -8.9, top + 0.18, ETH_Z));
+  board.add(rod(V(-9.6, top + 0.68, ETH_Z), V(-10.6, top + 0.68, ETH_Z), 0.36, toon(0x151515), 16, 0.3));
 
   // 12 V barrel jack with the white plug pushed all the way in
   board.add(box(1.8, 1.15, 1.3, toon(0x141414), -6.4, top, 1.1));
@@ -243,11 +248,11 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   capTop.position.set(-4.7, top + 0.81, 2.6);
   board.add(capTop);
   board.add(box(0.75, 0.45, 0.75, toon(0x56595e), -0.75, top, -5.0));
-  for (let i = 0; i < 4; i++) board.add(box(0.75, 0.32, 0.62, toon(0x1b1b1c), -4.35, top, -0.2 + i * 0.95));
+  for (let i = 0; i < 4; i++) board.add(box(0.75, 0.32, 0.62, toon(0x1b1b1c), -4.2, top, -3.9 + i * 0.95));
   board.add(box(0.75, 0.32, 0.62, toon(0x1b1b1c), -1.9, top, 4.85));
   // U.FL connector for the antenna pigtail
   const ufl = cyl(0.16, 0.16, 0.18, toon(0xd2b35c), 16);
-  ufl.position.set(-5.2, top + 0.09, 3.6);
+  ufl.position.set(5.3, top + 0.09, 4.75);
   board.add(ufl);
 
   // passives: one instanced mesh, no outlines (too small)
@@ -259,7 +264,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     inst.castShadow = false; inst.receiveShadow = true;
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
     const free = (x, z) => !(x > SPR.x0 - 0.3 && x < SPR.x1 + 0.3 && z > SPR.z0 - 0.3 && z < SPR.z1 + 0.3) &&
-      !(x < -4.4 && z > -4.6 && z < 2.0) && !(x < -4.9 && z > 1.7 && z < 3.2) && Math.hypot(x - HEADER[1].x, z - HEADER[1].z) > 0.9 &&
+      !(x < -3.7 && z > -5.3 && z < 2.0) && !(x < -4.9 && z > 1.7 && z < 3.2) && Math.hypot(x - HEADER[1].x, z - HEADER[1].z) > 0.9 &&
       Math.abs(Math.abs(x) - 6.2) + Math.abs(Math.abs(z) - 4.7) > 1.1 && Math.abs(x) < 6.8 && Math.abs(z) < 5.3;
     let n = 0;
     while (n < N) {
@@ -285,17 +290,24 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   const ledW = W(ledLocal).add(V(0, 0.15, 0));
 
   // ── cables ────────────────────────────────────────────────────────────────
-  // white 12 V lead: out of the plug, down to the desk, a long loop in front of the board
+  // Both leads leave the jacks to the left, lie on the plate, drop over its left edge
+  // and curve round the front of the bench to the right, where the PSU and switch are.
+  const PL = { x0: PLATE.x - PLATE.w / 2 - 0.15, x1: PLATE.x + PLATE.w / 2 + 0.15, z1: PLATE.z + PLATE.d / 2 + 0.15 };
   const plugEnd = W(V(-10.4, plugY, 1.1));
-  scene.add(tube([plugEnd, plugEnd.clone().add(V(-1.4, -0.4, 0.2)), V(-14, 0.24, 5.5), V(-12, 0.24, 13), V(-2, 0.24, 17),
-    V(12, 0.24, 16.5), V(22, 0.24, 11), V(27, 0.24, 2), V(31, 0.24, -12), V(36, 0.24, -30)], 0.22, toon(0xeeece6), 220, 10));
-  // Ethernet cable
-  const ethEnd = W(V(-10.6, top + 0.68, -1.75));
-  scene.add(tube([ethEnd, ethEnd.clone().add(V(-1.8, -0.3, -0.3)), V(-16, 0.35, -5), V(-20, 0.35, -14), V(-21, 0.35, -30), V(-24, 0.35, -50)], 0.33, toon(0x141414), 140, 10));
-  // antenna pigtail to the antenna PCB lying on the desk
-  const uflW = W(V(-5.2, top + 0.18, 3.6));
-  const antPos = V(-23, 0.06, 13.5);
-  scene.add(tube([uflW, uflW.clone().add(V(-0.6, 0.5, 0.6)), V(-9, 0.4, 9), V(-13, 0.12, 12.5), V(-18, 0.1, 13.8), antPos.clone().add(V(1.2, 0.08, 0))], 0.06, thin(toon(0x101010)), 120, 6));
+  const pw = 0.22;
+  scene.add(tube([plugEnd, plugEnd.clone().add(V(-1.1, -0.5, 0.15)), V(PL.x0 + 2.2, plateTop + pw, plugEnd.z + 0.6), V(PL.x0 + 0.4, plateTop + pw - 0.05, plugEnd.z + 1.1),
+    V(PL.x0 - 0.5, plateTop - 0.25, plugEnd.z + 1.4), V(PL.x0 - 1.3, pw, plugEnd.z + 2.2), V(PL.x0 - 1.6, pw, PL.z1 - 0.5), V(PL.x0 + 3, pw, PL.z1 + 3.2),
+    V(8, pw, PL.z1 + 3.8), V(24, pw, PL.z1 + 2.4), V(38, pw, PL.z1 - 1), V(60, pw, PL.z1 - 6)], pw, toon(0xeeece6), 260, 10));
+  const ethEnd = W(V(-10.6, top + 0.68, ETH_Z));
+  const ew = 0.33;
+  scene.add(tube([ethEnd, ethEnd.clone().add(V(-1.0, -0.6, -0.1)), V(PL.x0 + 2.4, plateTop + ew, ethEnd.z - 0.2), V(PL.x0 + 0.4, plateTop + ew - 0.05, ethEnd.z - 0.3),
+    V(PL.x0 - 0.6, plateTop - 0.25, ethEnd.z - 0.2), V(PL.x0 - 2.2, ew, ethEnd.z + 0.6), V(PL.x0 - 3.4, ew, PL.z1 - 1), V(PL.x0 + 1, ew, PL.z1 + 5.6),
+    V(8, ew, PL.z1 + 6.2), V(24, ew, PL.z1 + 4.8), V(38, ew, PL.z1 + 1.4), V(60, ew, PL.z1 - 4)], ew, toon(0x141414), 260, 10));
+  // the antenna board rests on the plate, right of the router, on its short pigtail
+  const uflW = W(V(5.3, top + 0.18, 4.75));
+  const antPos = V(12.5, plateTop + 0.06, 6.3);
+  scene.add(tube([uflW, uflW.clone().add(V(0.4, 0.45, 0.2)), W(V(7.4, top + 0.2, 5.0)), V(uflW.x + 2.6, plateTop + 0.08, uflW.z + 0.3),
+    antPos.clone().add(V(-2.6, 0.12, 0.35))], 0.06, thin(toon(0x101010)), 80, 6));
   const antTex = canvasTex(512, 220, (g, w, h) => {
     g.fillStyle = "#1a9a6e"; g.fillRect(0, 0, w, h);
     g.strokeStyle = "#d9a35a"; g.lineWidth = 9; g.lineCap = "round";
@@ -306,7 +318,7 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
   });
   const ant = mesh(new THREE.BoxGeometry(6.2, 0.1, 2.6), [toon(0x13724f), toon(0x13724f), toon(0xffffff, { map: antTex }), toon(0x13724f), toon(0x13724f), toon(0x13724f)]);
   ant.position.copy(antPos).add(V(0, 0.05, 0));
-  ant.rotation.y = 0.18;
+  ant.rotation.y = -0.12;
   scene.add(ant);
 
   // ── probes (PCBite-style): magnetic base, gooseneck arm, holder, SP10 probe, wire ──
@@ -323,6 +335,34 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     { tip: W(HEADER[3]), fan: 0.95, wire: 0x262626, base: V(9.5, 0, -13.5) },
     { tip: W(TP), fan: 1.7, wire: 0xe2b52b, base: V(15.5, 0, -9.5) },
   ];
+  // the logic analyser: a red anodised aluminium box on the desk, right of the plate, with the
+  // probe harness in a 2x5 connector on the side facing the bench and USB on the other side
+  const LA = (() => {
+    const g = new THREE.Group(), w = 6, d = 6, t = 1.15, r = 0.9;
+    const sh = new THREE.Shape();
+    sh.moveTo(-w / 2 + r, -d / 2); sh.lineTo(w / 2 - r, -d / 2); sh.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+    sh.lineTo(w / 2, d / 2 - r); sh.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2); sh.lineTo(-w / 2 + r, d / 2);
+    sh.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r); sh.lineTo(-w / 2, -d / 2 + r); sh.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: t - 0.3, bevelEnabled: true, bevelSize: 0.15, bevelThickness: 0.15, bevelSegments: 3, curveSegments: 12 });
+    geo.rotateX(-Math.PI / 2);
+    const body = mesh(geo, toon(0xc4202b)); body.position.y = 0.15; g.add(body);
+    const face = mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.03, 40), noOutline(toon(0xa31a23))); face.position.set(0.6, t + 0.02, 0.4); g.add(face);
+    g.add(box(0.5, 0.7, 2.4, toon(0x111111), -w / 2 - 0.25, 0.2, 0));      // harness connector
+    g.add(box(0.25, 0.22, 0.7, toon(0xaab0b6), w / 2 + 0.05, 0.45, 0));     // USB-C
+    for (let i = 0; i < 2; i++) g.add(box(0.05, 0.12, 0.12, noOutline(toon(i ? 0x6dff8e : 0x2b8cff, { emissive: i ? 0x1d7a35 : 0x103e7a })), w / 2 + 0.02, 0.75, -1.2 + i * 0.3));
+    g.position.set(27, 0, -6.5);
+    g.rotation.y = 0.45;
+    scene.add(g);
+    g.updateMatrixWorld(true);
+    const toW = (v) => v.applyMatrix4(g.matrixWorld);
+    const outDir = V(-1, 0, 0).applyQuaternion(g.quaternion);
+    // USB cable off to the right, to the laptop
+    const usb = toW(V(w / 2 + 0.2, 0.56, 0));
+    scene.add(tube([usb, usb.clone().add(V(1.4, 0, -0.6)), V(usb.x + 5, 0.25, usb.z - 1), V(usb.x + 12, 0.25, usb.z + 2), V(70, 0.25, usb.z + 4)], 0.17, toon(0x3a3a3d), 120, 8));
+    return { out: outDir, pin: (i) => toW(V(-w / 2 - 0.5, 0.55, -0.9 + i * 0.45)) };
+  })();
+
+  probes.forEach((p, i) => (p.i = i));
   for (const p of probes) {
     p.base.y = plateTop;
     const tip = p.tip.clone().add(V(0, 0.02, 0));
@@ -343,21 +383,25 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     scene.add(g);
     const foot = cyl(1.7, 1.8, 0.55, black, 32); foot.position.copy(p.base).add(V(0, 0.28, 0)); scene.add(foot);
     const post = cyl(0.55, 0.7, 0.9, black, 24); post.position.copy(p.base).add(V(0, 0.95, 0)); scene.add(post);
-    // the wire leaves the back of the probe and runs up to the logic analyser, off screen
+    // the wire leaves the back of the probe and arcs over to the logic analyser
     const s0 = at(2.6).addScaledVector(side, 0.18);
-    scene.add(tube([s0, at(4.5).addScaledVector(side, 0.75), at(9).addScaledVector(side, 0.9).add(V(0, 2, 0)),
-      V(tip.x * 0.7 + p.fan * 7, 26, -22), V(tip.x * 0.5 + p.fan * 9, 40, -45)], 0.075, thin(toon(p.wire), 0.002), 120, 8));
+    const pin = LA.pin(p.i), out = LA.out.clone();
+    const arcH = 15.5 + p.i * 0.45;
+    scene.add(tube([s0, at(4.8).addScaledVector(side, 0.5), s0.clone().lerp(pin, 0.3).add(V(0, arcH, 0)), s0.clone().lerp(pin, 0.68).add(V(0, arcH * 0.82, 0)),
+      pin.clone().addScaledVector(out, 3.2).add(V(0, 2.2, 0)), pin.clone().addScaledVector(out, 0.9).add(V(0, 0.1, 0)), pin], 0.075, thin(toon(p.wire), 0.002), 160, 8));
   }
 
   // spare brass pogo pins standing on the plate (behind, right)
-  for (const [x, z] of [[14, -17], [16.5, -16], [19, -17.5]]) {
-    for (let i = 0; i < 5; i++) {
-      const r = cyl(i % 2 ? 0.42 : 0.55, i % 2 ? 0.42 : 0.55, 0.36, black, 20);
-      r.position.set(x, plateTop + 0.18 + i * 0.36, z);
+  for (const [x, z] of [[14.2, -14.6], [16.8, -15.4], [19.1, -14.2]]) {
+    const foot = cyl(0.75, 0.8, 0.3, black, 24); foot.position.set(x, plateTop + 0.15, z); scene.add(foot);
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const r = cyl(i % 2 ? 0.4 : 0.55, i % 2 ? 0.4 : 0.55, 0.36, black, 20);
+      r.position.set(x, plateTop + 0.3 + 0.18 + i * 0.36, z);
       scene.add(r);
     }
-    const c = mesh(new THREE.ConeGeometry(0.32, 1.1, 20), gold);
-    c.position.set(x, plateTop + 1.8 + 0.55, z);
+    const c = mesh(new THREE.ConeGeometry(0.33, 1.6, 20), gold);
+    c.position.set(x, plateTop + 0.3 + n * 0.36 + 0.8, z);
     scene.add(c);
   }
 

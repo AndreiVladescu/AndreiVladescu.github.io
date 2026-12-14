@@ -66,7 +66,7 @@ export function buildFS(data, profile) {
   for (const c of profile.contact) if (c.url.startsWith("http")) links.add(new Node(`${c.label}.url`, "file", { url: c.url, content: `[InternetShortcut]\nURL=${c.url}\n` }));
 
   const about = [
-    `# ${profile.name}`, "", `*${profile.tagline}*`, "", ...profile.about.flatMap((a) => [a, ""]),
+    `# ${profile.name}`, "", `*${profile.tagline}*`, "", ...(profile.about_me || profile.about).flatMap((a) => [a, ""]),
     "## Contact", "", ...profile.contact.map((c) => `- **${c.label}:** [${c.value}](${c.url})`), "",
     "## Elsewhere", "", ...data.sites.map((s) => `- [${s.title}](${s.url}): ${s.desc}`), "",
   ].join("\n");

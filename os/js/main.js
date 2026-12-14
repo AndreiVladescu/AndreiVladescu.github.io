@@ -36,6 +36,8 @@ async function main() {
     assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
     linux: { name: "Linux VM (Debian)", icon: "linux", desc: "Debian 12 in your browser: apt, nmap, gdb, xxd (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
     doom: { name: "DOOM (shareware)", icon: "game", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
+    pdf: { name: "PDF Viewer", icon: "pdf", desc: "Datasheets and schematics (pdf.js)", run: async (a) => (await import("./apps/pdf.js")).launchPdf(os, a.src || null) },
+    passwords: { name: "Password Generator", icon: "lock", desc: "Passwords, passphrases and PINs, made locally", run: async () => (await import("./apps/passwords.js")).launchPasswords(os) },
     settings: { name: "System Settings", icon: "settings", desc: "Theme, background and desklets", run: () => launchSettings(os) },
     webgpu: { name: "WebGPU help", icon: "info", desc: "Turn on WebGPU so the AI can run here", run: () => os.wm.open({ title: "WebGPU help", icon: "info", app: "info", dialog: true,
       size: { w: 520, h: 420 }, body: h("div", { class: "vw-md md", html: webgpuHelpHtml() }) }) },
@@ -58,7 +60,7 @@ async function main() {
       case "app": return os.openApp(node.meta.launch);
       case "model": return (await import("./apps/model.js")).openModel(os, node, parts);
       case "kicad": return (await import("./apps/kicad.js")).openKicad(os, node, parts);
-      case "pdf": return openInfo(os, node, parts, "PDFs open best on GitHub.");
+      case "pdf": return (await import("./apps/pdf.js")).openPdf(os, node);
       default: return openInfo(os, node, parts);
     }
   };
@@ -86,7 +88,7 @@ async function main() {
         open: () => os.openPath([...DESKTOP, name]) };
     }).filter(Boolean),
   ];
-  const godMode = () => localStorage.getItem("desk.iddqd") === "1";
+  const godMode = () => localStorage.getItem("desk.unlocked") === "1";
   const items = [];
   for (const it of entries) {
     let dragged = false;
@@ -101,7 +103,7 @@ async function main() {
       },
       onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); it.open(); } },
     },
-      h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, godMode() ? "IDDQD" : "CONFIDENTIAL") : null),
+      h("span", { class: "d-art", html: it.art }, it.k === "locked" ? h("span", { class: "stamp" }, godMode() ? "UNLOCKED" : "CONFIDENTIAL") : null),
       h("span", { class: "dlabel" }, it.name));
     if (it.k === "locked" && godMode()) el.classList.add("god");
     const item = { ...it, el, cell: null };
@@ -321,7 +323,14 @@ async function main() {
     const tw = 700, th = 440;
     launchTerminal(os, { run: ["fastfetch"], focus: false, size: { w: tw, h: th }, pos: { x: W - tw - (roomRight ? roomRight + 16 : 230), y: H - th - 24 } }); // clear of the desklets and the corner icons
   }
-  const deep = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  // a link from webvm-relay: remember the relay and boot the VM with a network
+  const relayHash = location.hash.match(/^#vm-relay=(.+)$/);
+  if (relayHash) {
+    history.replaceState(null, "", location.pathname + location.search);
+    (await import("./apps/linux.js")).setRelay(decodeURIComponent(relayHash[1]));
+    os.openApp("linux");
+  }
+  const deep = relayHash ? "" : decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   if (deep) {
     const r = resolve(fs, deep.startsWith("/") ? deep : "/home/andrei/" + deep, HOME);
     if (r) os.openPath(r.parts);

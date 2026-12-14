@@ -111,8 +111,13 @@ export function openInfo(os, node, parts, note) {
   return os.wm.open({ title: node.name, icon: "file", app: "info", body, dialog: true, size: { w: 420, h: 330 } });
 }
 
-// The passphrase is an easter egg: "iddqd", DOOM's god-mode cheat. The hint is in the Linux
-// VM: scan target.lab, talk to the service on port 1337. Nothing private is behind it.
+// Only the SHA-256 of the passphrase is in the page. Nothing private is behind it either way:
+// unlocking shows a note, not files.
+const PASS_SHA256 = "2726736deefc300fca785528dc10001eea63905033694179b4c55a2ab7a15eeb";
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 export function openLocked(os) {
   const mail = os.profile.contact.find((c) => c.label === "Email");
   const li = os.profile.contact.find((c) => c.label === "LinkedIn");
@@ -120,16 +125,15 @@ export function openLocked(os) {
   const msg = h("div", { class: "lk-msg", role: "status" });
   let tries = 0;
   const DENIED = ["ACCESS DENIED", "ACCESS DENIED · attempt logged (not really)",
-    "Still no. Hackers find hints on the network: boot the Linux VM and scan target.lab.",
-    "Hint: the service on port 1337 is chatty if you say hello."];
-  const form = h("form", { class: "lk-form", onsubmit: (e) => {
+    "Still no. The passphrase isn't hidden anywhere on this site; ask Andrei."];
+  const form = h("form", { class: "lk-form", onsubmit: async (e) => {
     e.preventDefault();
     const v = pass.value.trim().toLowerCase();
     pass.value = "";
-    if (v === "iddqd") return godMode();
+    if (v && (await sha256(v)) === PASS_SHA256) return unlock();
     tries++;
     card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
-    msg.textContent = v === "idkfa" ? "Very happy ammo added. Still no key for this door." : DENIED[Math.min(tries - 1, DENIED.length - 1)];
+    msg.textContent = v === "iddqd" || v === "idkfa" ? "Nice try. Cheat codes don't work on this door." : DENIED[Math.min(tries - 1, DENIED.length - 1)];
   } }, pass, h("button", { class: "btn", type: "submit" }, "Unlock"));
   const card = h("div", { class: "locked" },
     h("div", { class: "lk-head" }, h("span", { html: icon("lock", 30) }), h("div", {}, h("b", {}, "non-released-stuff"), h("small", {}, "d--------- root root"))),
@@ -140,33 +144,31 @@ export function openLocked(os) {
       mail ? h("a", { class: "btn primary", href: mail.url }, "Ask Andrei") : null,
       li ? h("a", { class: "btn", href: li.url, target: "_blank", rel: "noopener" }, "LinkedIn") : null));
 
-  function godMode() {
-    const first = localStorage.getItem("desk.iddqd") !== "1";
-    localStorage.setItem("desk.iddqd", "1");
+  function unlock() {
+    const first = localStorage.getItem("desk.unlocked") !== "1";
+    localStorage.setItem("desk.unlocked", "1");
     const ic = document.querySelector(".dicon.k-locked");
-    if (ic) { ic.classList.add("god"); const st = ic.querySelector(".stamp"); if (st) st.textContent = "IDDQD"; }
-    os.wm.setTitle(win, "non-released-stuff — Degreelessness mode on");
+    if (ic) { ic.classList.add("god"); const st = ic.querySelector(".stamp"); if (st) st.textContent = "UNLOCKED"; }
+    os.wm.setTitle(win, "non-released-stuff — Access granted");
     card.classList.add("god");
     card.replaceChildren(
-      h("div", { class: "god-head" }, "DEGREELESSNESS MODE ON"),
+      h("div", { class: "god-head" }, "ACCESS GRANTED"),
       h("pre", { class: "god-ls" }, [
         "~/non-released-stuff# ls -la",
         "drwxr-x---  root root    .",
         "-rw-------  root root    README.txt",
         "",
         "~/non-released-stuff# cat README.txt",
-        "Respect. You found the god-mode cheat.",
+        "You know the passphrase, so you know me.",
         "",
         "The folder is empty on purpose: unreleased",
         "work stays off the public internet until",
         "it's ready. Want to hear about it early?",
-        "You've earned an email.",
+        "Send me an email.",
       ].join("\n")),
-      h("p", { class: "god-ach" }, h("span", { html: icon("spark", 14) }), first ? " Achievement unlocked: IDDQD (saved in this browser)" : " Achievement already unlocked. Still invincible."),
-      h("div", { class: "lk-btns" },
-        h("button", { class: "btn primary", onclick: () => os.openApp("doom") }, "Play DOOM"),
-        mail ? h("a", { class: "btn", href: mail.url }, "Email Andrei") : null));
-    os.notify("IDDQD", "Degreelessness mode on.", "spark");
+      h("p", { class: "god-ach" }, h("span", { html: icon("spark", 14) }), first ? " Unlocked (remembered in this browser)" : " Unlocked earlier in this browser"),
+      h("div", { class: "lk-btns" }, mail ? h("a", { class: "btn primary", href: mail.url }, "Email Andrei") : null));
+    os.notify("Access granted", "non-released-stuff unlocked.", "lock");
   }
   const win = os.wm.open({ title: "non-released-stuff — Permission denied", icon: "lock", app: "locked", body: card, dialog: true, size: { w: 440, h: 470 } });
   setTimeout(() => pass.focus(), 50);

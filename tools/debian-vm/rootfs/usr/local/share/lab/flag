@@ -2,6 +2,6 @@
 printf 'workbench lab service v1.0\nsay "hello": '
 read -r w
 case "$w" in
-  hello*) printf 'flag{y0u_f0und_th3_w0rkb3nch_s3rv1c3}\npsst: the confidential folder on the desktop answers to a 1993 cheat code. Degreelessness, they called it.\n' ;;
+  hello*) printf 'flag{y0u_f0und_th3_w0rkb3nch_s3rv1c3}\nnice scan. (the passphrase for the confidential folder is not on this machine, though.)\n' ;;
   *) printf 'nope.\n' ;;
 esac

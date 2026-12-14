@@ -1,19 +1,74 @@
 // Real Linux: Debian 12 (i386, kernel 6.1) on an emulated x86 PC (v86), wired to
 // xterm.js through the serial console. The root filesystem is 9p: each file is
 // fetched (zstd-compressed) only when the guest first reads it, so booting
-// downloads ~25 MB and `apt install nmap` a few MB more. apt uses a local
-// repository inside the image (the VM has no internet).
+// downloads ~25 MB and `apt install gdb` a few MB more. apt uses a local
+// repository inside the image. The VM has no network unless the visitor runs
+// webvm-relay (tools/webvm-relay) on their computer: then an emulated NE2000 card
+// sends Ethernet frames over a WebSocket to it, and it NATs them through the host.
 import { h, loadCss } from "../util.js";
 
 const V = new URL("../../vendor/", import.meta.url).href;
 const VM = new URL("../../vm/debian/", import.meta.url).href;
 let running = null;
+const RELAY_KEY = "vm.relay";
+const REL = "https://github.com/AndreiVladescu/AndreiVladescu.github.io/releases/latest/download/";
+const SRC = "https://github.com/AndreiVladescu/AndreiVladescu.github.io/tree/main/tools/webvm-relay";
+export const setRelay = (url) => (url ? localStorage.setItem(RELAY_KEY, url) : localStorage.removeItem(RELAY_KEY));
+const getRelay = () => localStorage.getItem(RELAY_KEY) || "";
+
+/** Is a relay listening at this URL? (a quick WebSocket open/close) */
+function probe(url, ms = 2500) {
+  return new Promise((res) => {
+    let ws;
+    try { ws = new WebSocket(url); } catch { return res(false); }
+    const done = (ok) => { clearTimeout(t); ws.onopen = ws.onerror = null; try { ws.close(); } catch {} res(ok); };
+    const t = setTimeout(() => done(false), ms);
+    ws.onopen = () => done(true);
+    ws.onerror = () => done(false);
+  });
+}
+
+function networkDialog(os, restart) {
+  const input = h("input", { class: "vmn-url", value: getRelay(), placeholder: "ws://127.0.0.1:8086/…", spellcheck: "false", "aria-label": "Relay URL" });
+  const msg = h("p", { class: "vmn-msg", role: "status" });
+  const dl = (label, file) => h("a", { class: "btn", href: REL + file, rel: "noopener" }, label);
+  const body = h("div", { class: "vmn md" },
+    h("h2", {}, "Network for the VM"),
+    h("p", {}, "A web page can't open raw network connections, so the VM is offline by default. ",
+      h("b", {}, "webvm-relay"), " gives it a network through this computer: a single program, no install, no admin rights. " +
+      "The VM's network card sends its Ethernet frames to the relay over a WebSocket; the relay runs a user-space TCP/IP stack " +
+      "and opens the real connections from this computer (NAT). The VM sees whatever this computer can reach: your LAN, the internet."),
+    h("ol", {},
+      h("li", {}, "Download it for this computer:", h("div", { class: "vmn-dl" },
+        dl("Windows", "webvm-relay-windows-amd64.exe"), dl("macOS (Apple silicon)", "webvm-relay-darwin-arm64"), dl("macOS (Intel)", "webvm-relay-darwin-amd64"),
+        dl("Linux x64", "webvm-relay-linux-amd64"), dl("Linux ARM64", "webvm-relay-linux-arm64"))),
+      h("li", {}, "Run it (on macOS/Linux: ", h("code", {}, "chmod +x"), " first). It opens this page already connected; or paste the Relay URL it prints:"),
+      h("li", {}, "Then, in the VM: ", h("code", {}, "nmap -Pn -sS 192.168.1.0/24"), ", ", h("code", {}, "curl"), ", ", h("code", {}, "apt"), " (add a Debian mirror in /etc/apt/sources.list)…")),
+    h("div", { class: "vmn-row" }, input),
+    h("div", { class: "vmn-row" },
+      h("button", { class: "btn primary", onclick: async () => {
+        const url = input.value.trim();
+        if (!/^wss?:\/\//.test(url)) { msg.textContent = "That doesn't look like a relay URL (ws://…)."; return; }
+        msg.textContent = "Checking the relay…";
+        if (!(await probe(url))) { msg.textContent = "No relay answers at that URL. Is webvm-relay running? (Your browser may also ask to allow local network access: allow it.)"; return; }
+        setRelay(url); os.wm.close(dlg); restart();
+      } }, "Restart the VM with network"),
+      getRelay() ? h("button", { class: "btn", onclick: () => { setRelay(""); os.wm.close(dlg); restart(); } }, "Turn the network off") : null),
+    msg,
+    h("p", { class: "vmn-note" }, "The relay listens on localhost only and needs the random token in its URL. Windows may warn that the program isn't signed. ",
+      h("a", { href: SRC, target: "_blank", rel: "noopener" }, "Source code"), ". Only scan networks you own or are allowed to test."));
+  const dlg = os.wm.open({ title: "VM network", icon: "wifi", app: "info", dialog: true, body, size: { w: 600, h: 560 } });
+  setTimeout(() => input.focus(), 50);
+  return dlg;
+}
 
 export async function launchLinux(os) {
   if (running) { os.wm.focus(running); return running; }
   loadCss(V + "xterm/xterm.css");
   const box = h("div", { class: "lx-term" });
-  const bar = h("div", { class: "lx-bar" }, h("span", { class: "lx-dot" }), h("span", { class: "lx-status" }, "starting…"));
+  const restart = () => { if (running) os.wm.close(running); setTimeout(() => launchLinux(os), 300); };
+  const bar = h("div", { class: "lx-bar" }, h("span", { class: "lx-dot" }), h("span", { class: "lx-status" }, "starting…"),
+    h("button", { class: "lx-net", title: "Give the VM a network through this computer", onclick: () => networkDialog(os, restart) }, "Network…"));
   const body = h("div", { class: "linux" }, bar, box);
   let emulator = null, term = null, fit = null, booted = false;
   const win = os.wm.open({
@@ -23,6 +78,15 @@ export async function launchLinux(os) {
   });
   running = win;
   const status = (t, cls = "") => { bar.querySelector(".lx-status").textContent = t; bar.className = "lx-bar " + cls; };
+  let relay = getRelay();
+  if (relay) {
+    status("looking for the relay…", "boot");
+    if (!(await probe(relay))) {
+      os.notify("Relay not reachable", "Starting the VM offline. Run webvm-relay, then use Network… to connect.", "wifi", 7000);
+      relay = "";
+    }
+  }
+  const netLabel = relay ? "network via webvm-relay" : "no network";
 
   try {
     const [{ Terminal }, { FitAddon }, { V86 }] = await Promise.all([
@@ -48,6 +112,7 @@ export async function launchLinux(os) {
       cmdline: "rw root=host9p init=/usr/sbin/webvm-init console=ttyS0 loglevel=6 tsc=reliable mitigations=off random.trust_cpu=on",
       filesystem: { basefs: { url: VM + "debian-fs.json" }, baseurl: VM + "flat/" },
       memory_size: 512 * 1024 * 1024,
+      net_device: relay ? { type: "ne2k", relay_url: relay } : undefined,
       vga_memory_size: 2 * 1024 * 1024,
       autostart: true,
       disable_keyboard: true,
@@ -88,7 +153,7 @@ export async function launchLinux(os) {
           term.write(chunk);
           if (!booted && /% \S*$/.test(chunk.replace(/\x1b\[[0-9;]*m/g, ""))) {
             booted = true;
-            status("running · Debian 12 · i686 · 512 MB RAM · no internet", "on");
+            status(`running · Debian 12 · i686 · 512 MB RAM · ${netLabel}`, "on");
             const { cols, rows } = term;
             // fit the guest's terminal to the window, then erase the echoed command line
             emulator.serial0_send(`stty cols ${cols} rows ${rows}; printf '\\033[1A\\033[2K'\n`);
