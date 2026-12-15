@@ -36,6 +36,7 @@ async function main() {
     assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
     linux: { name: "Linux VM (Debian)", icon: "linux", desc: "Debian 12 in your browser: apt, nmap, gdb, xxd (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
     doom: { name: "DOOM (shareware)", icon: "game", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
+    bugbounty: { name: "Bug Bounty", icon: "game", desc: "Arcade shooter: clear bugs and malware off a circuit board", run: async () => (await import("./apps/bugbounty.js")).launchBugBounty(os) },
     pdf: { name: "PDF Viewer", icon: "pdf", desc: "Datasheets and schematics (pdf.js)", run: async (a) => (await import("./apps/pdf.js")).launchPdf(os, a.src || null) },
     flasher: { name: "ESP32 Bit Pirate Flasher", icon: "chip", desc: "geo-tp's web flasher for the Bit Pirate firmware (Chrome/Edge, USB)",
       run: () => launchBrowser(os, { url: "https://geo-tp.github.io/ESP32-Bit-Pirate/webflasher/", size: { w: 1100, h: 780 } }) },
