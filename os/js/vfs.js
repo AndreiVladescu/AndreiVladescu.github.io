@@ -78,6 +78,9 @@ export function buildFS(data, profile) {
   const games = mk(home, "Games", { games: true });
   games.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000 }));
   games.add(new Node("BOUNTY.EXE", "file", { launch: "bugbounty", size: 46000 }));
+  // runs on dos.zone (VCMI) with the player's own copy of the game files; that site can't be framed
+  const homm3 = "https://dos.zone/homm3";
+  games.add(new Node("Heroes of Might and Magic III.url", "file", { url: homm3, content: `[InternetShortcut]\nURL=${homm3}\n` }));
   desktop.add(games);
 
   desktop.add(new Node(CONFIDENTIAL, "dir", { locked: true }));
