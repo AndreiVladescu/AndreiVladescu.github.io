@@ -1,5 +1,5 @@
 // A Cinnamon-style desktop that runs in the browser.
-import { h, icon, folderArt, docArt, computerArt, LOGO_0X } from "./util.js";
+import { h, icon, folderArt, docArt, gameArt, computerArt, LOGO_0X } from "./util.js";
 import { initAppearance, launchSettings } from "./appearance.js";
 import { webgpuHelpHtml } from "./webgpu-help.js";
 import { WM } from "./wm.js";
@@ -35,8 +35,8 @@ async function main() {
     terminal: { name: "Terminal", icon: "terminal", desc: "A small zsh-like shell", run: (a) => launchTerminal(os, a) },
     assistant: { name: "Assistant", icon: "spark", desc: "Ask a local AI model about Andrei", run: async (a) => (await import("./apps/assistant.js")).launchAssistant(os, a) },
     linux: { name: "Linux VM (Debian)", icon: "linux", desc: "Debian 12 in your browser: apt, nmap, gdb, xxd (v86)", run: async () => (await import("./apps/linux.js")).launchLinux(os) },
-    doom: { name: "DOOM (shareware)", icon: "game", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
-    bugbounty: { name: "Bug Bounty", icon: "game", desc: "Arcade shooter: clear bugs and malware off a circuit board", run: async () => (await import("./apps/bugbounty.js")).launchBugBounty(os) },
+    doom: { name: "DOOM (shareware)", icon: "game", art: "doom", desc: "The game Andrei ported to an intercom tablet, with sound", run: () => launchDoom(os) },
+    bugbounty: { name: "Bug Bounty", icon: "game", art: "bounty", desc: "Arcade shooter: clear bugs and malware off a circuit board", run: async () => (await import("./apps/bugbounty.js")).launchBugBounty(os) },
     pdf: { name: "PDF Viewer", icon: "pdf", desc: "Datasheets and schematics (pdf.js)", run: async (a) => (await import("./apps/pdf.js")).launchPdf(os, a.src || null) },
     flasher: { name: "ESP32 Bit Pirate Flasher", icon: "chip", desc: "geo-tp's web flasher for the Bit Pirate firmware (Chrome/Edge, USB)",
       run: () => launchBrowser(os, { url: "https://geo-tp.github.io/ESP32-Bit-Pirate/webflasher/", size: { w: 1100, h: 780 } }) },
@@ -99,7 +99,7 @@ async function main() {
       if (!node) return null;
       const k = kind(node), p = node.meta.project;
       return { name, k, tip: p ? `${p.title}\n${p.desc}` : name,
-        art: k === "dir" ? folderArt(52, { thumb: p?.thumb, games: node.meta.games }) : k === "locked" ? folderArt(52, { locked: true }) : docArt(name, k, 48),
+        art: k === "dir" ? folderArt(52, { thumb: p?.thumb, games: node.meta.games }) : k === "locked" ? folderArt(52, { locked: true }) : docArt(name, k, 48, node.meta),
         open: () => os.openPath([...DESKTOP, name]) };
     }).filter(Boolean),
   ];
@@ -454,7 +454,7 @@ function buildMenu(os, APPS) {
   const desc = root.querySelector(".mn-desc");
   let items = [], sel = 0, cat = "all";
 
-  const appItems = () => Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, art: icon(a.icon, 22), app: true, run: () => os.openApp(id) }));
+  const appItems = () => Object.entries(APPS).map(([id, a]) => ({ label: a.name, sub: a.desc, art: a.art ? gameArt(a.art, 24) : icon(a.icon, 22), app: true, run: () => os.openApp(id) }));
   const projItems = () => os.data.projects.map((p) => ({ label: p.name, sub: p.title, art: folderArt(26, { thumb: p.thumb }), run: () => os.openPath([...DESKTOP, p.name]) }));
   const placeItems = () => [
     { label: "Home", sub: "/home/andrei", art: folderArt(24), run: () => os.openPath(HOME) },
@@ -486,7 +486,7 @@ function buildMenu(os, APPS) {
 
   let fileIndex = null;
   const files = () => (fileIndex ||= [...walk(nodeAt(os.fs, DESKTOP), DESKTOP)].filter((x) => x.node.type === "file")
-    .map((x) => ({ label: x.node.name, sub: pathStr(x.parts.slice(0, -1)), art: docArt(x.node.name, kind(x.node), 24), run: () => os.openPath(x.parts) })));
+    .map((x) => ({ label: x.node.name, sub: pathStr(x.parts.slice(0, -1)), art: docArt(x.node.name, kind(x.node), 24, x.node.meta), run: () => os.openPath(x.parts) })));
 
   function setCat(id) { if (input.value) return; cat = id; sel = 0; render(); }
   function render() {

@@ -49,7 +49,7 @@ export function buildFS(data, profile) {
     }
     if (p.site) dir.add(new Node("Website.url", "file", { url: p.site, content: `[InternetShortcut]\nURL=${p.site}\n` }));
     // the DOOM project gets the game itself (shareware, playable in a window)
-    if (/doom/i.test(p.name)) dir.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000 }));
+    if (/doom/i.test(p.name)) dir.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000, icon: "doom" }));
     desktop.add(dir);
     mk(projectsDir, SECTION_DIR[p.section] || p.section).add(dir);
   }
@@ -76,11 +76,11 @@ export function buildFS(data, profile) {
 
   // games that run in a window here
   const games = mk(home, "Games", { games: true });
-  games.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000 }));
-  games.add(new Node("BOUNTY.EXE", "file", { launch: "bugbounty", size: 46000 }));
+  games.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000, icon: "doom" }));
+  games.add(new Node("BOUNTY.EXE", "file", { launch: "bugbounty", size: 78000, icon: "bounty" }));
   // runs on dos.zone (VCMI) with the player's own copy of the game files; that site can't be framed
   const homm3 = "https://dos.zone/homm3";
-  games.add(new Node("Heroes of Might and Magic III.url", "file", { url: homm3, content: `[InternetShortcut]\nURL=${homm3}\n` }));
+  games.add(new Node("Heroes of Might and Magic III.url", "file", { url: homm3, icon: "heroes", content: `[InternetShortcut]\nURL=${homm3}\n` }));
   desktop.add(games);
 
   desktop.add(new Node(CONFIDENTIAL, "dir", { locked: true }));

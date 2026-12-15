@@ -1,6 +1,7 @@
 // BUG BOUNTY: an original arcade shoot-'em-up. A soldering-iron probe flies over a circuit
-// board and clears out swarms of software bugs, glitches and malware; every fourth wave is
-// a boss (a firmware worm, then a corrupted-memory blob). Everything is drawn on one canvas
+// board and clears out swarms of software bugs, glitches and malware with five switchable
+// weapons; every fourth wave is a boss (firmware worm, botnet hive, corrupted-memory blob,
+// stack-overflow tower). Everything is drawn on one canvas
 // and every sound is synthesised with WebAudio: no images, samples, libraries or requests.
 import { h } from "../util.js";
 
@@ -12,6 +13,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
+function angDiff(a, b) { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU; return Math.abs(d); }
 function turnToward(a, want, max) {
   let d = (want - a) % TAU;
   if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU;
@@ -23,13 +25,39 @@ const TYPES = {
   glitch: { hp: 2, r: 13, pts: 80, col: "#e07be0" },
   virus: { hp: 3, r: 14, pts: 120, col: "#ff7a66" },
   ransom: { hp: 7, r: 16, pts: 250, col: "#e5c07b" },
+  spark: { hp: 1, r: 9, pts: 70, col: "#ffe066" },      // kamikaze: homes in and accelerates
+  fork: { hp: 3, r: 17, pts: 100, col: "#b8e04a" },      // fork bomb: splits in two, twice
+  firewall: { hp: 4, r: 15, pts: 180, col: "#ff9048" },  // a rotating plate deflects shots
+  rootkit: { hp: 3, r: 14, pts: 150, col: "#9aa6c8" },   // cloaked unless close, hit or firing
+  trojan: { hp: 4, r: 15, pts: 200, col: "#5fd0c0" },    // sweeps across laying mines
+  drone: { hp: 1, r: 9, pts: 30, col: "#ffb347" },       // launched by the botnet hive
 };
+// Who may sit in the top, middle and bottom of a formation: [type, first wave, weight].
+const BANDS = {
+  top: [["virus", 3, 3], ["ransom", 6, 1.2], ["firewall", 6, 1.6], ["rootkit", 7, 1.6], ["trojan", 9, 1]],
+  mid: [["bug", 1, 2], ["glitch", 2, 3], ["spark", 3, 1.2], ["fork", 5, 1], ["rootkit", 7, 0.8], ["virus", 7, 1]],
+  low: [["bug", 1, 3], ["spark", 3, 1.3], ["glitch", 5, 1], ["fork", 8, 0.6]],
+};
+const CAPS = { ransom: 3, firewall: 4, trojan: 2, fork: 4, rootkit: 5 };
+const WEAPONS = [
+  { name: "IRON", col: "#ffd9a0" },   // solder shots
+  { name: "LASER", col: "#7fe8ff" },  // continuous beam
+  { name: "PROBE", col: "#9be7a0" },  // homing darts
+  { name: "ARC", col: "#c9a6ff" },    // chain lightning, short range
+  { name: "PULSE", col: "#ff9ad0" },  // wide wave that passes through
+];
+const BOSSES = ["worm", "hive", "blob", "tower"];
+const BOSS_INFO = { worm: ["WORM.BIN  firmware worm", 230, 24], hive: ["BOTNET  drone hive", 250, 46],
+  blob: ["KERNEL PANIC  corrupted memory", 270, 50], tower: ["STACK OVERFLOW  buffer tower", 300, 26] };
+const FH = 24, FW = 108; // a stack frame of the tower boss
+const FRAMES = ["main()", "ret 0x4141", "buf[64]", "saved fp", "canary", "argv[1]", "strcpy()", "gets()", "0xdeadbeef", "nop nop nop", "%n%n%n", "alloca()"];
 const PICKUPS = {
   chip: { label: "WEAPON UP", hint: "chip: weapon +1", col: "#9be7c4", w: 30 },
   coil: { label: "SPREAD SHOT", hint: "coil: spread", col: "#e0a070", w: 20 },
   xtal: { label: "OVERCLOCK", hint: "crystal: rapid", col: "#c9d4e0", w: 20 },
   cap: { label: "SHIELD", hint: "capacitor: shield", col: "#6fb8ec", w: 22 },
   fuse: { label: "EXTRA LIFE", hint: "fuse: 1-up", col: "#f0e68c", w: 4 },
+  mod: { label: "", hint: "module: new weapon", col: "#7fe8ff", w: 0 },
 };
 const FLAVOUR = ["null pointers", "off-by-one errors", "race conditions", "stack smashers", "bit flips", "heap sprays",
   "dangling pointers", "integer overflows", "fault injectors", "side channels", "use-after-frees", "format strings"];
@@ -45,7 +73,10 @@ export function launchBugBounty(os) {
   const muteBtn = h("button", { type: "button", tabindex: "-1",
     style: "position:absolute;top:6px;right:6px;z-index:1;padding:2px 7px;border:1px solid rgba(255,255,255,.22);border-radius:4px;" +
       "background:rgba(10,18,16,.7);color:var(--fg,#e4e4e4);font:11px var(--mono,monospace);cursor:pointer;opacity:.85" });
-  const body = h("div", { class: "bugbounty", style: "flex:1;position:relative;min-height:0;background:#08110f;overflow:hidden;user-select:none" }, canvas, muteBtn);
+  const wpnBtn = h("button", { type: "button", tabindex: "-1", "aria-label": "Next weapon", title: "Next weapon",
+    style: "position:absolute;right:8px;bottom:64px;z-index:1;width:54px;height:54px;border:1px solid rgba(255,255,255,.3);border-radius:50%;display:none;" +
+      "background:rgba(10,18,16,.72);color:var(--fg,#e4e4e4);font:bold 10px var(--mono,monospace);touch-action:none" }, "IRON");
+  const body = h("div", { class: "bugbounty", style: "flex:1;position:relative;min-height:0;background:#08110f;overflow:hidden;user-select:none" }, canvas, muteBtn, wpnBtn);
   const ctx = canvas.getContext("2d");
 
   let closed = false, raf = 0, last = 0;
@@ -57,7 +88,7 @@ export function launchBugBounty(os) {
   try { debug = JSON.parse(sessionStorage.getItem(DEBUG_KEY) || "{}") || {}; } catch { debug = {}; }
 
   // ─────────────────────────── audio ───────────────────────────
-  let ac = null, master = null, sfxBus = null, musBus = null, noiseBuf = null, musNext = 0, musStep = 0, lastShot = 0;
+  let ac = null, master = null, sfxBus = null, musBus = null, noiseBuf = null, musNext = 0, musStep = 0, lastShot = 0, lastHit = 0, hum = null, humOn = false;
   function audio() {
     if (ac || closed) return ac;
     try {
@@ -92,7 +123,14 @@ export function launchBugBounty(os) {
   }
   const sfx = {
     shoot() { if (!ac || ac.currentTime - lastShot < 0.07) return; lastShot = ac.currentTime; tone("square", 880, 330, 0.07, 0.035); },
-    hit() { tone("square", 240, 120, 0.05, 0.05); },
+    hit() { if (!ac || ac.currentTime - lastHit < 0.045) return; lastHit = ac.currentTime; tone("square", 240, 120, 0.05, 0.05); },
+    block() { if (!ac || ac.currentTime - lastHit < 0.06) return; lastHit = ac.currentTime; tone("triangle", 1900, 1500, 0.05, 0.06); },
+    probe() { noise(0.22, 0.09, 900, 5000, 0, sfxBus, false, "bandpass"); tone("triangle", 300, 760, 0.16, 0.05); },
+    arc() { noise(0.07, 0.11, 7000, 3000, 0, sfxBus, false, "highpass"); tone("square", 1300, 240, 0.06, 0.035); },
+    pulse() { tone("sine", 330, 62, 0.3, 0.2); noise(0.18, 0.07, 700, 120); },
+    swap() { tone("square", 660, 660, 0.04, 0.06); tone("square", 990, 990, 0.05, 0.06, 0.05); },
+    unlock() { [0, 7, 12, 19].forEach((s, i) => tone("square", mtof(64 + s), mtof(64 + s), 0.12, 0.07, i * 0.07)); },
+    mine() { tone("square", 1040, 1040, 0.05, 0.05); },
     boom(big) { noise(big ? 0.7 : 0.28, big ? 0.4 : 0.2, big ? 1800 : 2600, 90); tone("sine", big ? 140 : 200, 40, big ? 0.5 : 0.2, big ? 0.3 : 0.12); },
     pickup() { [0, 4, 7, 12].forEach((s, i) => tone("triangle", mtof(72 + s), mtof(72 + s), 0.1, 0.11, i * 0.055)); },
     hurt() { noise(0.6, 0.4, 3000, 60); tone("sawtooth", 320, 50, 0.55, 0.18); },
@@ -104,6 +142,17 @@ export function launchBugBounty(os) {
     over() { [12, 8, 5, 0].forEach((s, i) => tone("triangle", mtof(57 + s), mtof(57 + s), 0.3, 0.13, i * 0.22)); },
     start() { [0, 5, 7, 12].forEach((s, i) => tone("square", mtof(69 + s), mtof(69 + s), 0.09, 0.06, i * 0.07)); },
   };
+  // The laser's hum: two oscillators that stay running, with the gain opened while the beam is on.
+  function setHum(on) {
+    if (!ac || on === humOn) return;
+    humOn = on;
+    if (on && !hum) {
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+      o.type = "sawtooth"; o.frequency.value = 196; o2.type = "square"; o2.frequency.value = 591; f.type = "lowpass"; f.frequency.value = 2400; g.gain.value = 0;
+      o.connect(f); o2.connect(f); f.connect(g).connect(sfxBus); o.start(); o2.start(); hum = g;
+    }
+    hum?.gain.setTargetAtTime(on ? 0.05 : 0, ac.currentTime, 0.02);
+  }
   // Music: a 4-bar loop of bass, arpeggio, kick and hat, scheduled a little ahead of the clock.
   const PROG = [[45, [0, 3, 7]], [45, [0, 3, 7]], [41, [0, 4, 7]], [43, [0, 4, 7]]];
   const PROG_BOSS = [[45, [0, 3, 7]], [46, [0, 4, 7]], [45, [0, 3, 7]], [48, [0, 3, 6]]];
@@ -142,9 +191,10 @@ export function launchBugBounty(os) {
   function newGame() {
     return {
       score: 0, lives: 3, wave: 0, wst: "intro", wt: 0, time: 0, shake: 0, flash: 0, newHi: false, overT: 0,
-      chain: 0, chainT: 0, diveCd: 3, fireCd: 2, fcy: 78, fw: 300, dropPity: 0, boss: null, banner: null,
-      P: { x: W / 2, y: H - 70, wlvl: 1, spread: 0, rapid: 0, shield: false, inv: 2, dead: 0, cd: 0, tilt: 0 },
-      shots: [], ebul: [], foes: [], picks: [], parts: [], texts: [],
+      chain: 0, chainT: 0, diveCd: 3, fireCd: 2, fcy: 78, fw: 300, dropPity: 0, sinceMod: 2, boss: null, bp: [], banner: null, beam: null,
+      // w: the weapon in hand; wl: each weapon's level, 0 = not found yet
+      P: { x: W / 2, y: H - 70, w: 0, wl: [1, 0, 0, 0, 0], spread: 0, rapid: 0, shield: false, inv: 2, dead: 0, cd: 0, tilt: 0 },
+      shots: [], ebul: [], foes: [], picks: [], parts: [], texts: [], mines: [], bolts: [],
     };
   }
   const mult = () => 1 + Math.min(4, Math.floor(G.chain / 8));
@@ -152,18 +202,21 @@ export function launchBugBounty(os) {
   function startGame() {
     audio(); ac?.resume?.();
     G = newGame();
-    if (debug.wlvl) G.P.wlvl = clamp(debug.wlvl | 0, 1, 5);
+    if (debug.wlvl) G.P.wl[0] = clamp(debug.wlvl | 0, 1, 5);
+    if (debug.all) G.P.wl = G.P.wl.map(() => clamp(debug.wlvl | 0 || 1, 1, 5));
+    if (debug.weapon && G.P.wl[debug.weapon]) G.P.w = debug.weapon | 0;
+    wpnBtn.textContent = WEAPONS[G.P.w].name;
     state = "play"; keys.clear(); ptr.fire = false;
     sfx.start();
     startWave(debug.wave > 1 ? debug.wave | 0 : 1);
     kick();
   }
   function setPause(p) {
-    if (p && state === "play") { state = "pause"; keys.clear(); ptr.fire = false; ac?.suspend?.(); draw(); }
+    if (p && state === "play") { state = "pause"; setHum(false); keys.clear(); ptr.fire = false; ac?.suspend?.(); draw(); }
     else if (!p && state === "pause") { state = "play"; ac?.resume?.(); kick(); }
   }
   function gameOver() {
-    state = "over"; G.overT = 0;
+    state = "over"; G.overT = 0; G.beam = null; setHum(false);
     if (G.score > hi) { hi = G.score; G.newHi = true; }
     saveHi(); sfx.over();
   }
@@ -182,17 +235,19 @@ export function launchBugBounty(os) {
     G.wst = "fight"; G.wt = 0; G.diveCd = 2.6; G.fireCd = 1.8;
     if (n % 4 === 0) G.boss = makeBoss(n); else spawnFormation(n);
   }
-  function pickType(n, rank, i) {
-    if (n >= 6 && rank < 0.2 && i % 3 === 1) return "ransom";
-    if (n >= 3 && rank < 0.34) return "virus";
-    if (n >= 2 && rank < 0.67 && (n >= 5 || i % 2 === 0)) return "glitch";
+  function pickType(n, rank, counts) {
+    let pool = BANDS[rank < 0.25 ? "top" : rank < 0.67 ? "mid" : "low"].filter(([t, min]) => n >= min && (counts[t] || 0) < (CAPS[t] ?? 99));
+    if (!pool.length) pool = [["bug", 1, 1]];
+    let r = rnd(pool.reduce((a, q) => a + q[2], 0));
+    for (const q of pool) { r -= q[2]; if (r <= 0) { counts[q[0]] = (counts[q[0]] || 0) + 1; return q[0]; } }
     return "bug";
   }
   function makeFoe(type, n) {
     const d = TYPES[type], tier = Math.floor((n - 1) / 4);
     return { id: nextId++, type, hp: d.hp + (type === "bug" ? Math.floor(tier / 2) : tier), r: d.r, x: -99, y: -99, st: "wait", t: rnd(10), flash: 0,
       delay: 0, et: 0, edur: 1.5, p0: [0, 0], p1: [0, 0], fx: 0, fy: 0, ra: null, rr: 0, rs: 0, rcx: 0,
-      dv: "", dt: 0, ang: 0, dir: 1, spd: 230 + Math.min(tier, 4) * 22, shot: false, ph: rnd(TAU), dived: false };
+      dv: "", dt: 0, ang: 0, dir: 1, spd: 230 + Math.min(tier, 4) * 22, shot: false, ph: rnd(TAU), dived: false,
+      sa: rnd(TAU), reveal: 0, vis: 1, pend: 0, gen: 0, mines: 0, mt: 0, ly: 0, sweep: false, oa: 0, launch: 0, oneway: false, gone: false };
   }
   function spawnFormation(n) {
     const idx = n - Math.floor(n / 4) - 1, pat = idx % 5, tier = Math.floor((n - 1) / 4);
@@ -224,9 +279,9 @@ export function launchBugBounty(os) {
     G.fcy = ring ? 150 : 78;
     G.fw = ring ? 0 : Math.max(...slots.map((s) => Math.abs(s.fx))) * 2 + 30;
     if (ring) G.fw = (W >= 600 ? W * 0.44 : 0) + 180;
-    const style = idx % 3;
+    const style = idx % 3, counts = {};
     slots.forEach((s, i) => {
-      const e = makeFoe(pickType(n, s.rank, i), n);
+      const e = makeFoe(pickType(n, s.rank, counts), n);
       Object.assign(e, { fx: s.fx, fy: s.fy, ra: s.ra ?? null, rr: s.rr || 0, rs: s.rs || 0, rcx: s.rcx || 0 });
       const sx = W / 2 + (s.rcx || 0) + s.fx, side = (sx < W / 2 ? -1 : 1) * (i % 2 || style !== 1 ? 1 : -1);
       if (style === 0) { e.p0 = [W / 2 + side * (W / 2 + 50), 110]; e.p1 = [W / 2 - side * W * 0.32, H * 0.66]; e.delay = i * 0.07; }
@@ -242,7 +297,8 @@ export function launchBugBounty(os) {
   }
   function startDive(e) {
     e.st = "dive"; e.dt = 0; e.shot = false; e.dived = true; e.ang = -Math.PI / 2; e.dir = Math.sign(G.P.x - e.x) || 1;
-    e.dv = e.type === "virus" ? "charge" : e.type === "glitch" ? "zig" : "swoop";
+    e.dv = { virus: "charge", glitch: "zig", fork: "zig", spark: "seek", drone: "seek", trojan: "lay" }[e.type] || "swoop";
+    if (e.dv === "lay") { e.ly = H * rnd(0.4, 0.55); e.sweep = false; e.mines = 0; e.dir = e.x < W / 2 ? 1 : -1; }
     sfx.dive();
   }
   function ebullet(x, y, ang, spd, col = "#ff8a5c", r = 4) {
@@ -256,6 +312,20 @@ export function launchBugBounty(os) {
     e.t += dt; if (e.flash > 0) e.flash -= dt;
     if (e.st === "wait") { e.delay -= dt; if (e.delay <= 0) { e.st = "enter"; [e.x, e.y] = e.p0; } return; }
     const [sx, sy] = slotPos(e), P = G.P;
+    if (e.reveal > 0) e.reveal -= dt;
+    if (e.type === "firewall") e.sa += 1.6 * dt;
+    else if (e.type === "rootkit") {
+      const seen = e.reveal > 0 || Math.hypot(e.x - P.x, e.y - P.y) < 170;
+      e.vis += ((seen ? 1 : 0.07) - e.vis) * Math.min(1, dt * 6);
+      if (e.pend > 0) { e.pend -= dt; if (e.pend <= 0) for (const o of [-0.1, 0.1]) ebullet(e.x, e.y, aim(e.x, e.y) + o, bspd() + 20, "#b8c4ff"); }
+    }
+    if (e.st === "orbit") { // a hive drone circling its mothership until told to launch
+      const b = G.boss;
+      if (!b || b.gone || b.dying > 0) return startDive(e);
+      e.oa += 1.7 * dt; e.x = b.x + Math.cos(e.oa) * 84; e.y = b.y + Math.sin(e.oa) * 66;
+      if (e.launch > 0) { e.launch -= dt; if (e.launch <= 0) startDive(e); }
+      return;
+    }
     if (e.st === "enter") {
       e.et = Math.min(1, e.et + dt / e.edur);
       const u = 1 - (1 - e.et) ** 2, v = 1 - u;
@@ -276,12 +346,25 @@ export function launchBugBounty(os) {
       } else if (e.dv === "zig") {
         e.ang = Math.PI / 2 + Math.sin(e.dt * 5.2 + e.ph) * 1.0; spd *= 0.95;
         if (!e.shot && e.dt > 0.7 && G.wave >= 5) { e.shot = true; ebullet(e.x, e.y, aim(e.x, e.y), bspd()); }
+      } else if (e.dv === "seek") { // a blink of warning, then home in while accelerating
+        if (e.dt < 0.25) { e.flash = 0.03; e.ang = aim(e.x, e.y); return; }
+        if (e.dt < 1.5) e.ang = turnToward(e.ang, aim(e.x, e.y), 3 * dt);
+        spd = Math.min(470, 140 + (e.dt - 0.25) * 420);
+      } else if (e.dv === "lay") { // come down, then cross the board dropping mines
+        if (!e.sweep && e.y < e.ly) { e.ang = Math.PI / 2; spd = 210; }
+        else {
+          if (!e.sweep) { e.sweep = true; e.mt = 0.15; }
+          e.ang = e.dir > 0 ? 0 : Math.PI; spd = 170; e.mt -= dt;
+          if (e.mt <= 0 && e.mines < 3 && G.mines.length < 7 && e.x > 30 && e.x < W - 30) {
+            e.mt = 0.65; e.mines++; G.mines.push({ x: e.x, y: e.y + 12, t: 0, hp: 2, flash: 0, dead: false }); sfx.mine();
+          }
+        }
       } else { // charge: shiver in place, then go straight for where the player was
         if (e.dt < 0.6) { e.x = sx + rnd(-2.5, 2.5); e.y = sy + rnd(-2.5, 2.5); e.ang = aim(e.x, e.y); e.flash = e.dt % 0.2 < 0.1 ? 0.03 : 0; return; }
         spd = 400 + Math.min(G.wave, 12) * 6;
       }
       e.x += Math.cos(e.ang) * spd * dt; e.y += Math.sin(e.ang) * spd * dt;
-      if (e.y > H + 40 || e.x < -70 || e.x > W + 70 || e.y < -120) { e.x = sx; e.y = -40; e.st = "return"; }
+      if (e.y > H + 40 || e.x < -70 || e.x > W + 70 || e.y < -120) { if (e.oneway) e.gone = true; else { e.x = sx; e.y = -40; e.st = "return"; } }
     }
   }
 
@@ -305,7 +388,7 @@ export function launchBugBounty(os) {
     if (G.diveCd <= 0 && formed.length) {
       const few = G.foes.length <= 4;
       G.diveCd = Math.max(0.6, 2.5 - n * 0.11) * (few ? 0.45 : 1) * rnd(0.7, 1.3);
-      const divers = formed.filter((e) => e.type !== "ransom");
+      const divers = formed.filter((e) => e.type !== "ransom" && e.type !== "firewall" && (e.type !== "trojan" || G.mines.length < 5));
       const cnt = 1 + (n >= 5 && rnd() < 0.45 ? 1 : 0) + (n >= 9 && rnd() < 0.45 ? 1 : 0);
       for (let i = 0; i < cnt && divers.length; i++) startDive(divers.splice(Math.floor(rnd(divers.length)), 1)[0]);
     }
@@ -314,6 +397,9 @@ export function launchBugBounty(os) {
       G.fireCd = Math.max(0.4, 1.7 - n * 0.07) * rnd(0.6, 1.4);
       const e = formed[Math.floor(rnd(formed.length))], s = bspd();
       if (e.type === "virus") ebullet(e.x, e.y, aim(e.x, e.y), s + 20, "#ff6b8b");
+      else if (e.type === "rootkit") { e.reveal = 1.1; e.pend = 0.5; } // uncloaks, then fires
+      else if (e.type === "firewall") ebullet(e.x, e.y + 10, Math.PI / 2, s - 30, "#ff9048", 6);
+      else if (e.type === "trojan" || e.type === "spark") G.fireCd *= 0.4;
       else if (e.type === "ransom") for (const a of [-0.3, 0, 0.3]) ebullet(e.x, e.y + 10, Math.PI / 2 + a, s, "#ffd166");
       else ebullet(e.x, e.y + 8, Math.PI / 2, s);
     }
@@ -325,16 +411,47 @@ export function launchBugBounty(os) {
     G.banner = { big: boss ? "PATCHED!" : "WAVE CLEARED", small: `bonus ${money(bonus)}`, t: 0 };
     G.ebul.forEach((b) => spark(b.x, b.y, b.col, 2));
     G.ebul.length = 0;
+    G.mines.forEach((m) => spark(m.x, m.y, "#5fd0c0", 6));
+    G.mines.length = 0;
     sfx.wave();
   }
 
   // ─────────────────────────── bosses ───────────────────────────
   function makeBoss(n) {
-    const loop = Math.floor(n / 4) - 1, worm = loop % 2 === 0, max = (worm ? 230 : 270) + loop * 130;
-    return { kind: worm ? "worm" : "blob", name: worm ? "WORM.BIN  firmware worm" : "KERNEL PANIC  corrupted memory",
-      x: W / 2, y: -90, r: worm ? 24 : 50, hp: max, max, t: 0, intro: 2, phase: 1, flash: 0, dying: 0, gone: false, loop,
+    const idx = Math.floor(n / 4) - 1, kind = BOSSES.includes(debug.boss) ? debug.boss : BOSSES[idx % 4], [name, hp, r] = BOSS_INFO[kind], max = hp + idx * 70;
+    const b = { kind, name, x: W / 2, y: -90, r, hp: max, max, t: 0, intro: 2, phase: 1, flash: 0, dying: 0, gone: false, loop: idx,
       a1: 1.2, a2: 2, a3: 3, hist: [], segs: Array.from({ length: 14 }, (_, i) => ({ x: W / 2, y: -90 - i * 16, r: 19 - i * 0.6 })),
-      tx: W / 2, ty: 120, fade: 1, spin: 0 };
+      tx: W / 2, ty: 120, fade: 1, spin: 0, frames: [], fc: 0, oc: 0 };
+    if (kind === "tower") for (let i = 0; i < 3; i++) pushFrame(b);
+    return b;
+  }
+  // Where a boss can be hit: circles {x, y, r} and, for the tower's frames, boxes {x, y, w, h}.
+  function bossParts(b) {
+    if (b.kind === "worm") return [{ x: b.x, y: b.y, r: b.r, mul: 1.5 }, ...b.segs];
+    if (b.kind === "tower") return [...b.frames.map((f, i) => ({ x: b.x, y: b.y + 36 + i * FH, w: FW, h: FH - 2, frame: f })).reverse(), { x: b.x, y: b.y, r: 26 }];
+    return [b];
+  }
+  const live = (q) => !q.frame || q.frame.hp > 0;
+  const inPart = (q, x, y, rad) => live(q) && (q.w ? Math.abs(x - q.x) < q.w / 2 + rad && Math.abs(y - q.y) < q.h / 2 + rad : Math.hypot(x - q.x, y - q.y) < q.r + rad);
+  function fan(x, y, n, gap, spd, col, r) { const a = aim(x, y); for (let i = 0; i < n; i++) ebullet(x, y, a + (i - (n - 1) / 2) * gap, spd, col, r); }
+  function ring(x, y, n, spd, col, r) { const o = rnd(TAU); for (let i = 0; i < n; i++) ebullet(x, y, o + (i / n) * TAU, spd, col, r); }
+  function pushFrame(b) { const hp = 9 + Math.floor(b.loop / 4) * 4; b.frames.push({ hp, max: hp, label: FRAMES[b.fc++ % FRAMES.length], age: 0, flash: 0 }); }
+  function overflow(b) { // the stack ran past its limit: the bottom frames burst
+    const n = b.frames.length;
+    for (let i = Math.max(0, n - 5); i < n; i++) {
+      const y = b.y + 36 + i * FH;
+      burst(b.x + rnd(-40, 40), y, "#ff6b6b", 8);
+      for (let k = 0; k < 5; k++) ebullet(b.x + rnd(-40, 40), y, Math.PI / 2 + (k - 2) * 0.42 + rnd(-0.1, 0.1), rnd(140, 200), "#ff6b6b", 4);
+    }
+    b.frames.length = Math.max(0, n - 5);
+    popup(b.x, b.y + 36 + n * FH, "SEGFAULT", "#ff6b6b", 16); G.shake = Math.max(G.shake, 10); sfx.boom(true);
+  }
+  function launchDrone(b, dx, orbit) {
+    const e = makeFoe("drone", G.wave);
+    e.hp = 1; e.oneway = true; e.x = b.x + dx; e.y = b.y + 22; e.fx = 0; e.fy = 0;
+    G.foes.push(e);
+    if (orbit) { e.st = "orbit"; e.oa = b.t * 1.7 + (b.oc++ * TAU) / 8; spark(b.x + Math.cos(e.oa) * 84, b.y + Math.sin(e.oa) * 66, "#ffb347", 5); }
+    else startDive(e);
   }
   function spawnMinion(type, x, y) {
     if (G.foes.length >= 6) return;
@@ -347,11 +464,12 @@ export function launchBugBounty(os) {
     if (b.flash > 0) b.flash -= dt;
     if (b.dying > 0) {
       b.dying -= dt;
-      if (Math.random() < dt * 22) { const s = b.kind === "worm" && rnd() < 0.7 ? b.segs[Math.floor(rnd(b.segs.length))] : b; burst(s.x + rnd(-30, 30), s.y + rnd(-30, 30), rnd() < 0.5 ? "#ffd166" : "#c79bff", 10); sfx.boom(false); G.shake = Math.max(G.shake, 6); }
+      if (Math.random() < dt * 22) { const ps = bossParts(b), s = ps[Math.floor(rnd(ps.length))]; burst(s.x + rnd(-30, 30), s.y + rnd(-30, 30), rnd() < 0.5 ? "#ffd166" : "#c79bff", 10); sfx.boom(false); G.shake = Math.max(G.shake, 6); }
       if (b.dying <= 0) {
         burst(b.x, b.y, "#ffffff", 60, 320); burst(b.x, b.y, "#c79bff", 40, 220); sfx.boom(true); G.shake = 16; G.flash = 0.5;
         const pts = 5000 * (b.loop + 1); G.score += pts; popup(b.x, b.y, money(pts), "#ffd166", 20);
-        drop(b.x - 30, b.y, "chip"); drop(b.x + 30, b.y, "cap"); drop(b.x, b.y - 20, G.lives < 4 ? "fuse" : "coil");
+        drop(b.x - 30, b.y, "chip"); drop(b.x + 30, b.y, "cap");
+        if (G.P.wl.includes(0)) drop(b.x, b.y - 20, "mod"); else drop(b.x, b.y - 20, G.lives < 4 ? "fuse" : "coil");
         G.foes.forEach((e) => burst(e.x, e.y, TYPES[e.type].col, 10)); G.foes.length = 0;
         b.gone = true;
       }
@@ -388,6 +506,44 @@ export function launchBugBounty(os) {
         tone("square", 180, 90, 0.12, 0.06);
       }
       if (ph === 3 && b.a3 <= 0) { b.a3 = 3.6; const sg = b.segs[8]; spawnMinion("bug", sg.x, sg.y); spawnMinion("bug", b.segs[12].x, b.segs[12].y); }
+    } else if (b.kind === "hive") {
+      b.spin += dt * (ph === 3 ? 1.3 : 1);
+      b.tx = W / 2 + Math.sin(b.spin * 0.55) * (W / 2 - 96); b.ty = 128 + Math.sin(b.spin * 1.3) * 16;
+      b.x += (b.tx - b.x) * Math.min(1, dt * 3); b.y += (b.ty - b.y) * Math.min(1, dt * 3);
+      if (b.intro > 0) return;
+      b.a1 -= dt; b.a2 -= dt; b.a3 -= dt;
+      const drones = G.foes.filter((e) => e.type === "drone"), orb = drones.filter((e) => e.st === "orbit");
+      if (ph === 1) { // pairs of drones and aimed bursts
+        if (b.a1 <= 0) { b.a1 = 2.3; for (const sd of [-1, 1]) if (drones.length < 6) launchDrone(b, sd * 40, false); }
+        if (b.a2 <= 0) { b.a2 = 1.9; fan(b.x, b.y + 30, 3, 0.22, s + 20, "#ffb347"); }
+      } else if (ph === 2) { // a ring of drones shields it, then the whole ring attacks
+        const leaving = orb.some((e) => e.launch > 0);
+        if (b.a1 <= 0) { b.a1 = 0.4; if (orb.length < 8 && !leaving) launchDrone(b, 0, true); }
+        if (b.a3 <= 0 && orb.length >= 8) { b.a3 = 3.2; orb.forEach((e, i) => (e.launch = 0.05 + i * 0.13)); }
+        if (b.a2 <= 0) { b.a2 = 1.7; fan(b.x, b.y + 30, 5, 0.2, s + 10, "#ffb347"); }
+      } else { // denial of service: a sweeping flood of packets
+        if (b.a1 <= 0) { b.a1 = 0.1; ebullet(b.x + rnd(-30, 30), b.y + 30, Math.PI / 2 + Math.sin(b.t * 1.6) * 0.95 + rnd(-0.06, 0.06), s + 10, "#ffb347", 4); }
+        if (b.a2 <= 0) { b.a2 = 2; for (const sd of [-1, 1]) if (drones.length < 7) launchDrone(b, sd * 40, false); }
+        if (b.a3 <= 0) { b.a3 = 3.2; ring(b.x, b.y, 12, s - 10, "#ff6b8b"); }
+      }
+    } else if (b.kind === "tower") {
+      b.spin += dt;
+      b.tx = ph === 1 ? W / 2 : W / 2 + Math.sin(b.spin * (ph === 3 ? 0.75 : 0.5)) * (W / 2 - 80); b.ty = 94;
+      b.x += (b.tx - b.x) * Math.min(1, dt * 3); b.y += (b.ty - b.y) * Math.min(1, dt * 3);
+      for (const f of b.frames) { f.age += dt; if (f.flash > 0) f.flash -= dt; }
+      if (b.intro > 0) return;
+      b.a1 -= dt; b.a2 -= dt; b.a3 -= dt;
+      const maxF = Math.floor((H * 0.6 - b.y - 36) / FH), n = b.frames.length, by = b.y + 36 + Math.max(0, n - 1) * FH + 14;
+      if (b.a1 <= 0) { b.a1 = ph === 1 ? 1.5 : ph === 2 ? 1.15 : 0.8; pushFrame(b); if (b.frames.length > maxF) overflow(b); }
+      if (b.a2 <= 0) { b.a2 = ph === 1 ? 1.7 : 1.4; fan(b.x, by, ph === 1 ? 3 : 2, 0.2, s + 25, "#ff8a5c"); }
+      if (ph >= 2 && b.a3 <= 0) {
+        b.a3 = ph === 2 ? 0.9 : 0.4;
+        if (n && (ph === 2 || Math.random() < 0.4)) { // a frame leaks sideways
+          const y = b.y + 36 + Math.floor(rnd(n)) * FH;
+          for (const sd of [-1, 1]) ebullet(b.x + (sd * FW) / 2, y, Math.PI / 2 + sd * 0.85, s - 10, "#6fe0e0", 4);
+        }
+        if (ph === 3) ebullet(rnd(14, W - 14), 44, Math.PI / 2, 165, "#c79bff", 4); // garbage bytes rain down
+      }
     } else {
       if (ph < 3) {
         b.spin += dt;
@@ -423,11 +579,47 @@ export function launchBugBounty(os) {
       }
     }
   }
-  function hitBoss(b, dmg, x, y) {
+  function hitBoss(b, dmg, x, y, part, quiet = false) {
     if (b.intro > 0 || b.dying > 0 || b.gone) return;
-    b.hp -= dmg; b.flash = 0.06; spark(x, y, "#ffffff", 3); G.score += 5 * mult();
+    b.hp -= dmg; G.score += 5 * dmg * mult();
+    if (!quiet) { b.flash = 0.06; spark(x, y, "#ffffff", 3); }
+    const f = part?.frame;
+    if (f) {
+      f.hp -= dmg; f.flash = 0.06;
+      const i = b.frames.indexOf(f);
+      if (f.hp <= 0 && i >= 0) { b.frames.splice(i, 1); burst(part.x, part.y, "#6fb8ec", 10); sfx.boom(false); }
+    }
     if (b.hp <= 0) { b.hp = 0; b.dying = 1.7; G.ebul.forEach((q) => spark(q.x, q.y, q.col, 2)); G.ebul.length = 0; }
-    else sfx.hit();
+    else if (!quiet) sfx.hit();
+  }
+  // from: the angle from the enemy towards what hit it. False when a firewall's plate deflects the hit.
+  function hitFoe(e, dmg, x, y, from = Math.PI / 2, quiet = false) {
+    if (e.type === "firewall" && angDiff(from, e.sa) < 1.05) {
+      if (!quiet || Math.random() < 0.2) { spark(x, y, "#7fe8ff", 2); sfx.block(); }
+      return false;
+    }
+    e.hp -= dmg; e.reveal = Math.max(e.reveal, 0.7);
+    if (!quiet) { e.flash = 0.07; spark(x, y, "#fff3c0", 3); }
+    if (e.hp <= 0) killFoe(e); else if (!quiet) sfx.hit();
+    return true;
+  }
+  function hitMine(m, dmg) {
+    m.hp -= dmg; m.flash = 0.06;
+    if (m.hp <= 0 && !m.dead) { m.dead = true; G.score += 20 * mult(); burst(m.x, m.y, "#5fd0c0", 8); sfx.boom(false); }
+  }
+  function blowMine(m) {
+    m.dead = true; burst(m.x, m.y, "#ff6b6b", 14); sfx.boom(false); G.shake = Math.max(G.shake, 5);
+    for (let i = 0; i < 8; i++) ebullet(m.x, m.y, (i / 8) * TAU + 0.39, 135, "#ff6b6b", 4);
+  }
+  // A point-like shot at (x, y): hits the first enemy, mine or boss part it touches.
+  function tryHit(x, y, rad, dmg) {
+    for (const e of G.foes) {
+      if (e.st === "wait" || e.hp <= 0) continue;
+      if (Math.abs(x - e.x) < e.r + rad && Math.abs(y - e.y) < e.r + rad + 4) { hitFoe(e, dmg, x, y, Math.atan2(y - e.y, x - e.x)); return true; }
+    }
+    for (const m of G.mines) if (!m.dead && Math.hypot(x - m.x, y - m.y) < 11 + rad) { hitMine(m, dmg); return true; }
+    for (const q of G.bp) if (inPart(q, x, y, rad)) { hitBoss(G.boss, dmg * (q.mul || 1), x, y, q); return true; }
+    return false;
   }
 
   // ─────────────────────────── effects ───────────────────────────
@@ -451,14 +643,30 @@ export function launchBugBounty(os) {
   function popup(x, y, s, col = "#fff", size = 12) { G.texts.push({ x, y, s, col, size, life: 1 }); }
   function drop(x, y, kind) {
     if (!kind) {
-      const pool = Object.entries(PICKUPS).filter(([k]) => !(k === "fuse" && G.lives >= 5) && !(k === "cap" && G.P.shield));
-      let r = rnd(pool.reduce((a, [, v]) => a + v.w, 0));
-      for (const [k, v] of pool) { r -= v.w; if (r <= 0) { kind = k; break; } }
+      // every fourth drop is a weapon module while some weapon is still missing
+      G.sinceMod++;
+      if (G.wave >= 2 && G.sinceMod >= 3 && G.P.wl.includes(0)) kind = "mod";
+      else {
+        const pool = Object.entries(PICKUPS).filter(([k, v]) => v.w > 0 && !(k === "fuse" && G.lives >= 5) && !(k === "cap" && G.P.shield));
+        let r = rnd(pool.reduce((a, [, v]) => a + v.w, 0));
+        for (const [k, v] of pool) { r -= v.w; if (r <= 0) { kind = k; break; } }
+      }
     }
-    G.picks.push({ x: clamp(x, 20, W - 20), y, kind: kind || "chip", t: rnd(TAU), vy: -70 });
+    let w = 0;
+    if (kind === "mod") { // a weapon not owned yet, and not already falling
+      const missing = G.P.wl.map((l, i) => (l ? -1 : i)).filter((i) => i > 0 && !G.picks.some((q) => q.kind === "mod" && q.w === i));
+      if (missing.length) { w = missing[Math.floor(rnd(missing.length))]; G.sinceMod = 0; } else kind = "chip";
+    }
+    G.picks.push({ x: clamp(x, 20, W - 20), y, kind: kind || "chip", w, t: rnd(TAU), vy: -70 });
   }
   function killFoe(e) {
-    const d = TYPES[e.type], pts = d.pts * (e.st === "dive" ? 2 : 1) * mult();
+    const d = TYPES[e.type], pts = Math.round(d.pts * [1, 0.6, 0.3][e.gen]) * (e.st === "dive" ? 2 : 1) * mult();
+    if (e.type === "fork" && e.gen < 2) for (const sd of [-1, 1]) { // fork(): two smaller copies
+      const c = makeFoe("fork", G.wave), far = e.gen === 0;
+      Object.assign(c, { gen: e.gen + 1, r: far ? 12 : 8, hp: far ? 2 : 1, fx: e.fx + sd * (far ? 20 : 11), fy: e.fy + (far ? 0 : 12),
+        ra: e.ra === null ? null : e.ra + sd * (far ? 0.3 : 0.16), rr: e.rr, rs: e.rs, rcx: e.rcx, x: e.x + sd * 8, y: e.y, st: "return" });
+      G.foes.push(c);
+    }
     G.score += pts; G.chain++; G.chainT = 3;
     popup(e.x, e.y, String(pts), e.st === "dive" ? "#ffd166" : "#dfe8e4");
     burst(e.x, e.y, d.col, e.type === "ransom" ? 24 : 12);
@@ -474,33 +682,110 @@ export function launchBugBounty(os) {
     G.lives--; G.chain = 0; G.shake = 14; G.flash = 0.35;
     burst(P.x, P.y, "#ffb060", 34, 300); burst(P.x, P.y, "#6fa8dc", 16); sfx.hurt();
     G.ebul.forEach((b) => spark(b.x, b.y, b.col, 2)); G.ebul.length = 0;
-    P.wlvl = Math.max(1, P.wlvl - 1); P.spread = 0; P.rapid = 0; P.dead = 1.1;
+    P.wl[P.w] = Math.max(1, P.wl[P.w] - 1); P.spread = 0; P.rapid = 0; P.dead = 1.1; G.beam = null;
     if (G.lives <= 0) { P.dead = 99; gameOver(); }
   }
   function collect(p) {
     const P = G.P, d = PICKUPS[p.kind];
     let label = d.label;
-    if (p.kind === "chip") { if (P.wlvl < 5) P.wlvl++; else { G.score += 500; label = "MAX  +$500"; } }
+    let col = d.col;
+    if (p.kind === "chip") { // levels the weapon in hand, or the weakest other one once that is maxed
+      let i = P.w;
+      if (P.wl[i] >= 5) i = P.wl.reduce((best, l, k) => (l > 0 && l < 5 && (best < 0 || l < P.wl[best]) ? k : best), -1);
+      if (i >= 0) { P.wl[i]++; label = `${WEAPONS[i].name} LV ${P.wl[i]}`; } else { G.score += 500; label = "MAX  +$500"; }
+    } else if (p.kind === "mod") {
+      col = WEAPONS[p.w].col;
+      if (P.wl[p.w]) { P.wl[p.w] = Math.min(5, P.wl[p.w] + 1); label = `${WEAPONS[p.w].name} LV ${P.wl[p.w]}`; }
+      else { P.wl[p.w] = 1; label = `${WEAPONS[p.w].name} ONLINE  [${p.w + 1}]`; setWeapon(p.w, true); sfx.unlock(); }
+    }
     else if (p.kind === "coil") P.spread = 12;
     else if (p.kind === "xtal") P.rapid = 12;
     else if (p.kind === "cap") P.shield = true;
     else if (p.kind === "fuse") G.lives = Math.min(6, G.lives + 1);
-    G.score += 25; popup(p.x, p.y - 14, label, d.col, 13); spark(p.x, p.y, d.col, 12, 200); sfx.pickup();
+    G.score += 25; popup(p.x, p.y - 14, label, col, 13); spark(p.x, p.y, col, 12, 200); sfx.pickup();
   }
 
   // ─────────────────────────── update ───────────────────────────
+  function setWeapon(i, silent = false) {
+    const P = G.P;
+    if (!P.wl[i] || i === P.w) return;
+    P.w = i; P.cd = Math.max(P.cd, 0.12); G.beam = null;
+    wpnBtn.textContent = WEAPONS[i].name;
+    if (!silent) { sfx.swap(); popup(P.x, P.y - 34, WEAPONS[i].name, WEAPONS[i].col, 11); }
+  }
+  function cycleWeapon(dir) {
+    const P = G.P;
+    for (let k = 1; k < WEAPONS.length; k++) { const i = (P.w + dir * k + WEAPONS.length * 2) % WEAPONS.length; if (P.wl[i]) return setWeapon(i); }
+  }
   function fire() {
-    const P = G.P, S = 640, out = [];
-    const add = (dx, ang, dmg = 1) => out.push({ x: P.x + dx, y: P.y - 20, vx: Math.sin(ang) * S, vy: -Math.cos(ang) * S, dmg });
-    if (P.wlvl === 1) add(0, 0);
-    else if (P.wlvl === 2) { add(-6, 0); add(6, 0); }
-    else if (P.wlvl === 3) { add(0, 0); add(-8, -0.07); add(8, 0.07); }
-    else if (P.wlvl === 4) { add(-6, 0); add(6, 0); add(-10, -0.15); add(10, 0.15); }
-    else { add(0, 0, 2); add(-8, -0.04); add(8, 0.04); add(-12, -0.17); add(12, 0.17); }
-    if (P.spread > 0) for (const a of [-0.52, -0.33, 0.33, 0.52]) add(Math.sign(a) * 10, a);
-    if (G.shots.length < 220) G.shots.push(...out);
-    P.cd = P.rapid > 0 ? 0.085 : 0.165;
-    sfx.shoot();
+    const P = G.P, lv = P.wl[P.w], rapid = P.rapid > 0, wide = P.spread > 0;
+    if (P.w === 0) { // solder shots: more streams with each level
+      const S = 640, out = [];
+      const add = (dx, ang, dmg = 1) => out.push({ x: P.x + dx, y: P.y - 20, vx: Math.sin(ang) * S, vy: -Math.cos(ang) * S, dmg, t: 0 });
+      if (lv === 1) add(0, 0);
+      else if (lv === 2) { add(-6, 0); add(6, 0); }
+      else if (lv === 3) { add(0, 0); add(-8, -0.07); add(8, 0.07); }
+      else if (lv === 4) { add(-6, 0); add(6, 0); add(-10, -0.15); add(10, 0.15); }
+      else { add(0, 0, 2); add(-8, -0.04); add(8, 0.04); add(-12, -0.17); add(12, 0.17); }
+      if (wide) for (const a of [-0.52, -0.33, 0.33, 0.52]) add(Math.sign(a) * 10, a);
+      if (G.shots.length < 220) G.shots.push(...out);
+      P.cd = rapid ? 0.085 : 0.165;
+      sfx.shoot();
+    } else if (P.w === 2) { // homing probes: slow to fire, never miss
+      const n = [1, 2, 2, 3, 4][lv - 1] + (wide ? 2 : 0), dmg = [3, 2.6, 3.6, 3.2, 3.2][lv - 1];
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.55;
+        G.shots.push({ x: P.x, y: P.y - 14, vx: Math.cos(a) * 250, vy: Math.sin(a) * 250, dmg, hom: true, spd: 250, t: 0 });
+      }
+      P.cd = rapid ? 0.36 : 0.62;
+      sfx.probe();
+    } else if (P.w === 3) { // arc: jumps to the nearest target in reach, then chains on
+      const chains = lv + (wide ? 2 : 0), dmg = [1.3, 1.4, 1.6, 1.8, 2][lv - 1], c = [];
+      for (const e of G.foes) if (e.st !== "wait" && e.hp > 0) c.push({ x: e.x, y: e.y, rad: e.r, e });
+      for (const m of G.mines) c.push({ x: m.x, y: m.y, rad: 9, m });
+      for (const q of G.bp) if (live(q)) c.push({ x: q.w ? clamp(P.x, q.x - q.w / 2, q.x + q.w / 2) : q.x, y: q.y, rad: q.w ? q.h / 2 : q.r, q });
+      let fx = P.x, fy = P.y - 22, reach = 250 + lv * 22, bossHits = 0;
+      const pts = [[fx, fy]];
+      for (let k = 0; k < chains; k++) {
+        let best = null, bd = reach;
+        for (const t of c) {
+          if (t.used || (k === 0 && t.y > P.y)) continue;
+          const d = Math.hypot(t.x - fx, t.y - fy) - t.rad;
+          if (d < bd) { bd = d; best = t; }
+        }
+        if (!best) break;
+        best.used = true; pts.push([best.x, best.y]);
+        if (best.e) hitFoe(best.e, dmg, best.x, best.y, Math.atan2(fy - best.y, fx - best.x));
+        else if (best.m) hitMine(best.m, dmg);
+        else hitBoss(G.boss, dmg * (bossHits++ ? 0.5 : 1.6), best.x, best.y, best.q);
+        fx = best.x; fy = best.y; reach = 125;
+      }
+      if (pts.length === 1) pts.push([P.x + rnd(-16, 16), P.y - 74]); // nothing in reach: it fizzles
+      G.bolts.push({ pts, life: 0.11 });
+      P.cd = rapid ? 0.13 : 0.23;
+      sfx.arc();
+    } else if (P.w === 4) { // pulse: a wide wave that passes through everything once
+      G.shots.push({ x: P.x, y: P.y - 24, vx: 0, vy: -430, dmg: [1.5, 2, 2.5, 3, 3.6][lv - 1], wave: true, w: 18 + lv * 9 + (wide ? 18 : 0), hit: new Set(), boss: false, t: 0 });
+      P.cd = rapid ? 0.3 : 0.5;
+      sfx.pulse();
+    }
+  }
+  // The laser is not a projectile: while held it burns whatever is straight ahead.
+  function laser(dt) {
+    const P = G.P, lv = P.wl[1], wide = P.spread > 0, hw = 3 + lv * 0.8 + (wide ? 5 : 0), pierce = lv >= 4;
+    const dmg = [6, 8.5, 11, 13, 16][lv - 1] * (P.rapid > 0 ? 1.4 : 1) * (wide ? 1.15 : 1) * dt, c = [];
+    for (const e of G.foes) if (e.st !== "wait" && e.hp > 0 && e.y < P.y - 10 && Math.abs(e.x - P.x) < e.r + hw) c.push({ y: e.y + e.r * 0.6, e });
+    for (const m of G.mines) if (m.y < P.y && Math.abs(m.x - P.x) < 10 + hw) c.push({ y: m.y, m });
+    for (const q of G.bp) if (live(q) && q.y < P.y && Math.abs(q.x - P.x) < (q.w ? q.w / 2 : q.r) + hw) c.push({ y: q.y + (q.w ? q.h / 2 : q.r * 0.8), q });
+    c.sort((a, b) => b.y - a.y);
+    let top = -20;
+    for (const t of c) {
+      if (t.e) { if (!hitFoe(t.e, dmg, P.x, t.y, Math.PI / 2, true) || !pierce) { top = t.y; break; } }
+      else if (t.m) { hitMine(t.m, dmg); if (!pierce) { top = t.y; break; } }
+      else { hitBoss(G.boss, dmg * (t.q.mul || 1), P.x, t.y, t.q, true); top = t.y; break; }
+    }
+    G.beam = { x: P.x, y0: P.y - 22, y1: top, hw };
+    if (Math.random() < dt * 40) for (const t of c) { if (t.y < top) break; spark(P.x + rnd(-hw, hw), t.y, "#bff4ff", 1, 150); }
   }
   function update(dt) {
     const P = G.P;
@@ -529,36 +814,50 @@ export function launchBugBounty(os) {
       if (P.spread > 0) P.spread -= dt;
       if (P.rapid > 0) P.rapid -= dt;
       P.cd -= dt;
-      const firing = keys.has("fire") || ptr.fire || ptr.mode === "touch";
-      if (firing && P.cd <= 0 && G.wst !== "clear") fire();
     }
 
     director(dt);
+    G.bp = G.boss && !G.boss.gone ? bossParts(G.boss) : [];
+    G.beam = null;
+    if (P.dead <= 0 && (keys.has("fire") || ptr.fire || ptr.mode === "touch") && G.wst !== "clear") {
+      if (P.w === 1) laser(dt); else if (P.cd <= 0) fire();
+    }
+    setHum(!!G.beam);
 
     // enemies
     for (const e of G.foes) updFoe(e, dt);
 
     // player shots
     for (const s of G.shots) {
+      s.t += dt;
+      if (s.hom) { // steer towards the nearest enemy, boss part or mine
+        let best = null, bd = 1e9;
+        for (const e of G.foes) { if (e.st === "wait" || e.hp <= 0) continue; const d = Math.hypot(e.x - s.x, e.y - s.y); if (d < bd) { bd = d; best = e; } }
+        if (!best) for (const q of G.bp) { if (!live(q)) continue; const d = Math.hypot(q.x - s.x, q.y - s.y); if (d < bd) { bd = d; best = q; } }
+        if (!best) for (const m of G.mines) { const d = Math.hypot(m.x - s.x, m.y - s.y); if (d < bd) { bd = d; best = m; } }
+        s.spd = Math.min(560, s.spd + 520 * dt);
+        let a = Math.atan2(s.vy, s.vx);
+        if (best) a = turnToward(a, Math.atan2(best.y - s.y, best.x - s.x), 6.5 * dt);
+        s.vx = Math.cos(a) * s.spd; s.vy = Math.sin(a) * s.spd;
+        if (Math.random() < dt * 45 && G.parts.length < 500) G.parts.push({ x: s.x, y: s.y, vx: 0, vy: 30, life: 0.3, max: 0.3, col: "#9be7a0", sz: 2.2, sq: false });
+        if (s.t > 2.8) { s.dead = true; spark(s.x, s.y, "#9be7a0", 4); continue; }
+      }
       s.x += s.vx * dt; s.y += s.vy * dt;
-      if (s.y < -20 || s.x < -20 || s.x > W + 20) { s.dead = true; continue; }
-      for (const e of G.foes) {
-        if (e.st === "wait" || e.hp <= 0) continue;
-        const rr = e.r + 4;
-        if (Math.abs(s.x - e.x) < rr && Math.abs(s.y - e.y) < rr + 4) {
-          s.dead = true; e.hp -= s.dmg; e.flash = 0.07; spark(s.x, s.y, "#fff3c0", 3);
-          if (e.hp <= 0) killFoe(e); else sfx.hit();
-          break;
+      if (s.y < -20 || s.x < -20 || s.x > W + 20 || s.y > H + 20) { s.dead = true; continue; }
+      if (s.wave) {
+        s.w += 16 * dt;
+        for (const e of G.foes) if (e.st !== "wait" && e.hp > 0 && !s.hit.has(e) && Math.abs(e.x - s.x) < s.w + e.r && Math.abs(e.y - s.y) < e.r + 8) { s.hit.add(e); hitFoe(e, s.dmg, e.x, s.y); }
+        for (const m of G.mines) if (!m.dead && !s.hit.has(m) && Math.abs(m.x - s.x) < s.w + 9 && Math.abs(m.y - s.y) < 16) { s.hit.add(m); hitMine(m, s.dmg); }
+        if (!s.boss) for (const q of G.bp) {
+          const hw = q.w ? q.w / 2 : q.r, hh = q.w ? q.h / 2 : q.r;
+          if (live(q) && Math.abs(q.x - s.x) < s.w + hw && Math.abs(q.y - s.y) < hh + 8) { s.boss = true; hitBoss(G.boss, s.dmg * 2.2 * (q.mul || 1), clamp(s.x, q.x - hw, q.x + hw), s.y, q); break; }
         }
-      }
-      const b = G.boss;
-      if (!s.dead && b && !b.gone) {
-        if (Math.hypot(s.x - b.x, s.y - b.y) < b.r + 4) { s.dead = true; hitBoss(b, s.dmg * (b.kind === "worm" ? 1.5 : 1), s.x, s.y); }
-        else if (b.kind === "worm") for (const sg of b.segs) if (Math.hypot(s.x - sg.x, s.y - sg.y) < sg.r + 3) { s.dead = true; hitBoss(b, s.dmg, s.x, s.y); break; }
-      }
+      } else if (tryHit(s.x, s.y, 4, s.dmg)) s.dead = true;
     }
     G.shots = G.shots.filter((s) => !s.dead);
-    G.foes = G.foes.filter((e) => e.hp > 0);
+    G.foes = G.foes.filter((e) => e.hp > 0 && !e.gone);
+    for (const b of G.bolts) b.life -= dt;
+    G.bolts = G.bolts.filter((b) => b.life > 0);
 
     // things that hurt
     const alive = P.dead <= 0;
@@ -572,11 +871,15 @@ export function launchBugBounty(os) {
       for (const e of G.foes) if (e.st !== "wait" && Math.hypot(e.x - P.x, e.y - P.y) < e.r + 9) { if (P.inv <= 0 && !debug.god) { e.hp = 0; killFoe(e); } hurtPlayer(); break; }
       G.foes = G.foes.filter((e) => e.hp > 0);
       const b = G.boss;
-      if (b && !b.gone && b.dying <= 0) {
-        if (Math.hypot(b.x - P.x, b.y - P.y) < b.r + 8) hurtPlayer();
-        else if (b.kind === "worm") for (const sg of b.segs) if (Math.hypot(sg.x - P.x, sg.y - P.y) < sg.r + 6) { hurtPlayer(); break; }
-      }
+      if (b && !b.gone && b.dying <= 0) for (const q of G.bp) if (inPart(q, P.x, P.y, 7)) { hurtPlayer(); break; }
     }
+    for (const m of G.mines) { // mines blink faster and faster, then burst into a ring of shots
+      m.t += dt; if (m.flash > 0) m.flash -= dt;
+      if (m.dead) continue;
+      if (alive && P.dead <= 0 && Math.hypot(m.x - P.x, m.y - P.y) < 18) { blowMine(m); hurtPlayer(); }
+      else if (m.t > 4.5) blowMine(m);
+    }
+    G.mines = G.mines.filter((m) => !m.dead);
 
     // pickups
     for (const p of G.picks) {
@@ -651,7 +954,7 @@ export function launchBugBounty(os) {
   }
   function rr(x, y, w, hh, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, hh, r); else ctx.rect(x, y, w, hh); }
 
-  function drawFoe(type, x, y, t, flash, id = 1) {
+  function drawFoe(type, x, y, t, flash, id = 1, ex = {}) {
     const col = flash ? "#ffffff" : TYPES[type].col;
     ctx.save(); ctx.translate(x, y);
     if (type === "bug") { // beetle
@@ -684,6 +987,52 @@ export function launchBugBounty(os) {
       ctx.fillStyle = flash ? "#fff" : "#7a241c"; ctx.beginPath(); ctx.arc(0, 0, 7, 0, TAU); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, 0, 4, 0, TAU); ctx.fill();
       ctx.fillStyle = "#0a1512"; ctx.beginPath(); ctx.arc(0, 1.2, 2, 0, TAU); ctx.fill();
+    } else if (type === "spark") { // a crackling short circuit
+      const f = Math.floor(t * 16);
+      ctx.rotate(hash(id, f) * TAU);
+      ctx.fillStyle = col; ctx.beginPath();
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, r = i % 2 ? 3.5 : 7 + hash(id + i, f) * 6; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, TAU); ctx.fill();
+    } else if (type === "fork") { // fork bomb: a cell marked with a branch
+      const R = ex.r || 17;
+      ctx.fillStyle = col; ctx.beginPath();
+      for (let i = 0; i <= 16; i++) { const a = (i / 16) * TAU, r = R * (1 + Math.sin(a * 3 + t * 5) * 0.1); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.fill();
+      ctx.strokeStyle = flash ? "#fff" : "#3a4f0e"; ctx.lineWidth = Math.max(1.6, R * 0.17); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, R * 0.58); ctx.lineTo(0, 0); ctx.lineTo(-R * 0.45, -R * 0.5); ctx.moveTo(0, 0); ctx.lineTo(R * 0.45, -R * 0.5); ctx.stroke();
+      ctx.fillStyle = "#fff"; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.arc(sd * R * 0.45, -R * 0.5, Math.max(1.5, R * 0.16), 0, TAU); ctx.fill(); }
+    } else if (type === "firewall") { // a brick block behind a turning plate
+      ctx.fillStyle = col; rr(-13, -11, 26, 22, 2); ctx.fill();
+      ctx.strokeStyle = flash ? "#fff" : "#7a3410"; ctx.lineWidth = 1.3; ctx.beginPath();
+      for (const yy of [-4, 3.5]) { ctx.moveTo(-13, yy); ctx.lineTo(13, yy); }
+      for (const [xx, y0, y1] of [[-4, -11, -4], [5, -11, -4], [-9, -4, 3.5], [0, -4, 3.5], [9, -4, 3.5], [-4, 3.5, 11], [5, 3.5, 11]]) { ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); }
+      ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-9, -3); ctx.lineTo(-2, -1); ctx.lineTo(-8, 2); ctx.moveTo(9, -3); ctx.lineTo(2, -1); ctx.lineTo(8, 2); ctx.fill();
+      const sa = ex.sa ?? Math.PI / 2;
+      ctx.lineCap = "round"; ctx.strokeStyle = "rgba(127,232,255,.28)"; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(0, 0, 22, sa - 1.05, sa + 1.05); ctx.stroke();
+      ctx.strokeStyle = "#bff4ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 22, sa - 1.05, sa + 1.05); ctx.stroke();
+    } else if (type === "rootkit") { // a hooded thing that hides in the board
+      ctx.fillStyle = flash ? "#fff" : "#2c3552"; ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(-12, 12); ctx.lineTo(-12, -2); ctx.arc(0, -2, 12, Math.PI, 0); ctx.lineTo(12, 12);
+      for (const [xx, yy] of [[8, 8], [4, 12], [0, 8], [-4, 12], [-8, 8]]) ctx.lineTo(xx, yy);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#7fe8ff"; ctx.fillRect(-7, -5, 14, 3.6);
+      ctx.fillStyle = "#0a1512"; ctx.fillRect(Math.sin(t * 2.2) * 4.5 - 1.5, -5, 3, 3.6);
+      ctx.fillStyle = col; ctx.font = "bold 8px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("#", 0, 4);
+    } else if (type === "trojan") { // a gift box with something looking out
+      ctx.fillStyle = col; rr(-13, -7, 26, 20, 2); ctx.fill();
+      ctx.fillStyle = flash ? "#fff" : "#8fe6da"; rr(-15, -12, 30, 6.5, 2); ctx.fill();
+      ctx.fillStyle = flash ? "#fff" : "#e5534b"; ctx.fillRect(-2.5, -12, 5, 25);
+      ctx.strokeStyle = flash ? "#fff" : "#e5534b"; ctx.lineWidth = 2.2;
+      for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sd * 5, -15, 4.5, 2.6, sd * -0.5, 0, TAU); ctx.stroke(); }
+      ctx.fillStyle = "#0a1512"; ctx.fillRect(-10, 0, 20, 5.5);
+      if (Math.sin(t * 3) > -0.8) { ctx.fillStyle = "#ff5a4a"; ctx.fillRect(-7 + Math.sin(t * 1.7) * 1.5, 1.5, 3, 2.6); ctx.fillRect(4 + Math.sin(t * 1.7) * 1.5, 1.5, 3, 2.6); }
+    } else if (type === "drone") { // a hive cell with wings
+      ctx.fillStyle = flash ? "#fff" : "#8a5a1c"; ctx.beginPath(); ctx.moveTo(-5, -2); ctx.lineTo(-13, -6 + Math.sin(t * 30) * 2); ctx.lineTo(-5, 3); ctx.moveTo(5, -2); ctx.lineTo(13, -6 - Math.sin(t * 30) * 2); ctx.lineTo(5, 3); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); for (let i = 0; i < 6; i++) ctx.lineTo(Math.cos((i * TAU) / 6 + TAU / 12) * 8, Math.sin((i * TAU) / 6 + TAU / 12) * 8); ctx.fill();
+      ctx.fillStyle = "#1c1206"; ctx.beginPath(); ctx.arc(0, 0, 3, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#ff5a4a"; ctx.beginPath(); ctx.arc(0, 0.5, 1.4, 0, TAU); ctx.fill();
     } else { // ransomware: an armoured padlock on legs
       const w = Math.sin(t * 8) * 1.5;
       ctx.strokeStyle = col; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.arc(0, -6, 7.5, Math.PI, 0); ctx.stroke();
@@ -696,8 +1045,19 @@ export function launchBugBounty(os) {
     }
     ctx.restore();
   }
-  function drawPickup(kind, x, y, t) {
-    const col = PICKUPS[kind].col;
+  // A weapon's glyph, about 14px, for the HUD slots and the module pickups.
+  function drawWIcon(i, x, y, col) {
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1.6; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (i === 0) { ctx.moveTo(-3, 1); ctx.lineTo(0, -7); ctx.lineTo(3, 1); ctx.closePath(); ctx.fill(); ctx.fillRect(-3.5, 2.5, 7, 4); }
+    else if (i === 1) { ctx.moveTo(0, 7); ctx.lineTo(0, -3); ctx.moveTo(-4, -3); ctx.lineTo(4, -3); ctx.moveTo(-3, -6); ctx.lineTo(3, 0); ctx.moveTo(3, -6); ctx.lineTo(-3, 0); ctx.stroke(); }
+    else if (i === 2) { ctx.moveTo(0, -7); ctx.lineTo(3, -1); ctx.lineTo(-3, -1); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(0, 5); ctx.moveTo(-3.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(3.5, 7); ctx.stroke(); }
+    else if (i === 3) { ctx.moveTo(2.5, -7); ctx.lineTo(-3, 0.5); ctx.lineTo(1.5, 0.5); ctx.lineTo(-2.5, 7); ctx.stroke(); }
+    else { for (const r of [3, 6.5, 10]) { ctx.beginPath(); ctx.arc(0, 7, r, -Math.PI * 0.8, -Math.PI * 0.2); ctx.stroke(); } }
+    ctx.restore();
+  }
+  function drawPickup(kind, x, y, t, w = 1) {
+    const col = kind === "mod" ? WEAPONS[w].col : PICKUPS[kind].col;
     ctx.save(); ctx.translate(x, y);
     ctx.globalAlpha = 0.22 + Math.sin(t * 6) * 0.08; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, 17, 0, TAU); ctx.fill();
     ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, 15, 0, TAU); ctx.stroke();
@@ -706,6 +1066,10 @@ export function launchBugBounty(os) {
       ctx.fillStyle = "#c8ccd0"; for (let i = -1; i <= 1; i++) { ctx.fillRect(-11, i * 5 - 1.2, 22, 2.4); ctx.fillRect(i * 5 - 1.2, -11, 2.4, 22); }
       ctx.fillStyle = "#16201d"; rr(-8, -8, 16, 16, 2); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = col; ctx.fillRect(-1, -4.5, 2, 9); ctx.fillRect(-4.5, -1, 9, 2);
+    } else if (kind === "mod") { // a plug-in board carrying the weapon's mark
+      ctx.fillStyle = "#d9b25a"; for (let i = -1; i <= 1; i++) { ctx.fillRect(-11.5, i * 5.5 - 1.5, 23, 3); }
+      ctx.fillStyle = "#12241f"; rr(-9.5, -10, 19, 20, 2.5); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.stroke();
+      drawWIcon(w, 0, 0, col);
     } else if (kind === "cap") {
       ctx.strokeStyle = "#c8ccd0"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-3, 6); ctx.lineTo(-3, 12); ctx.moveTo(3, 6); ctx.lineTo(3, 12); ctx.stroke();
       ctx.fillStyle = "#2f6fa8"; rr(-6.5, -11, 13, 18, 3); ctx.fill();
@@ -771,6 +1135,53 @@ export function launchBugBounty(os) {
         ctx.fillStyle = rage ? "#e5534b" : "#12091f"; ctx.beginPath(); ctx.arc(11, s * 9, 2.8, 0, TAU); ctx.fill();
       }
       ctx.restore();
+    } else if (b.kind === "hive") {
+      ctx.save(); ctx.translate(b.x, b.y);
+      const hex = (x, y, r) => { ctx.beginPath(); for (let i = 0; i < 6; i++) ctx.lineTo(x + Math.cos((i * TAU) / 6) * r, y + Math.sin((i * TAU) / 6) * r); ctx.closePath(); };
+      ctx.fillStyle = "#2c2010"; ctx.fillRect(-72, -5, 144, 10);
+      ctx.fillStyle = rage ? "#e5534b" : "#ffb347"; rr(-79, -14, 9, 28, 3); ctx.fill(); rr(70, -14, 9, 28, 3); ctx.fill();
+      ctx.strokeStyle = rage ? "#e5534b" : "#ffcf80"; ctx.lineWidth = 2; ctx.beginPath();
+      for (const sd of [-1, 1]) { ctx.moveTo(sd * 16, -40); ctx.lineTo(sd * 24, -58 + Math.sin(T * 5 + sd) * 2); }
+      ctx.stroke();
+      hex(0, 0, 49); ctx.fillStyle = rage ? "#4a1418" : "#3e2a0c"; ctx.fill();
+      ctx.strokeStyle = fl ? "#fff" : rage ? "#ff9aa8" : "#ffcf80"; ctx.lineWidth = fl ? 4 : 2.5; ctx.stroke();
+      for (let i = 0; i < 7; i++) {
+        const a = ((i - 1) * TAU) / 6 + TAU / 12, cx = i ? Math.cos(a) * 26 : 0, cy = i ? Math.sin(a) * 26 : 0, pulse = 0.5 + 0.5 * Math.sin(T * 4 + i * 1.1);
+        hex(cx, cy, 12.5);
+        ctx.fillStyle = i === 0 ? (rage ? "#ffd0c8" : "#fff2cf") : rage ? `rgba(229,83,75,${0.35 + pulse * 0.65})` : `rgba(255,179,71,${0.35 + pulse * 0.65})`; ctx.fill();
+        ctx.strokeStyle = "#1c1206"; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      const pa = aim(b.x, b.y);
+      ctx.fillStyle = rage ? "#e5534b" : "#1c1206"; ctx.beginPath(); ctx.arc(Math.cos(pa) * 4, Math.sin(pa) * 4, 4.6, 0, TAU); ctx.fill();
+      ctx.restore();
+    } else if (b.kind === "tower") {
+      ctx.font = `bold 10px ${mono}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const n = b.frames.length, limit = b.y + 36 + Math.floor((H * 0.6 - b.y - 36) / FH) * FH + FH / 2;
+      if (b.intro <= 0) { // where the stack overflows
+        ctx.strokeStyle = `rgba(255,107,107,${0.25 + (n / 11) * 0.5})`; ctx.lineWidth = 1; ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(b.x - FW / 2 - 26, limit); ctx.lineTo(b.x + FW / 2 + 26, limit); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(255,107,107,.7)"; ctx.font = `8px ${mono}`; ctx.fillText("stack limit", b.x, limit + 8); ctx.font = `bold 10px ${mono}`;
+      }
+      b.frames.forEach((f, i) => {
+        const y = b.y + 36 + i * FH - (1 - Math.min(1, f.age * 8)) * FH * 0.8, last = i === n - 1;
+        ctx.globalAlpha = Math.min(1, 0.3 + f.age * 6);
+        ctx.fillStyle = rage ? (i % 2 ? "#6a2434" : "#57202c") : i % 2 ? "#2c4d6e" : "#24405c"; rr(b.x - FW / 2, y - FH / 2 + 1, FW, FH - 2, 3); ctx.fill();
+        ctx.strokeStyle = f.flash > 0 ? "#fff" : last ? "#ffd166" : rage ? "#ff9aa8" : "#6fb8ec"; ctx.lineWidth = f.flash > 0 ? 2.5 : last ? 1.8 : 1; ctx.stroke();
+        ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(b.x - FW / 2 + 3, y + FH / 2 - 5, FW - 6, 2);
+        ctx.fillStyle = last ? "#ffd166" : "#6fb8ec"; ctx.fillRect(b.x - FW / 2 + 3, y + FH / 2 - 5, (FW - 6) * clamp(f.hp / f.max, 0, 1), 2);
+        ctx.fillStyle = "#e6f2fb"; ctx.fillText(f.label, b.x, y - 1.5);
+        if (last) { ctx.fillStyle = "#ffd166"; ctx.textAlign = "right"; ctx.fillText("sp>", b.x - FW / 2 - 5, y); ctx.textAlign = "center"; }
+      });
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = rage ? "#3a1620" : "#16283a"; rr(b.x - 38, b.y - 24, 76, 46, 7); ctx.fill();
+      ctx.strokeStyle = fl ? "#fff" : rage ? "#ff9aa8" : "#9fd0f5"; ctx.lineWidth = fl ? 3.5 : 2; ctx.stroke();
+      ctx.fillStyle = "#c8ccd0"; for (let i = 0; i < 6; i++) { ctx.fillRect(b.x - 31 + i * 11.5, b.y - 30, 5, 6); }
+      ctx.fillStyle = "#e6f2fb"; ctx.fillText("STACK", b.x, b.y - 9);
+      const pa = aim(b.x, b.y);
+      for (const sd of [-1, 1]) {
+        ctx.fillStyle = "#f4fbff"; ctx.beginPath(); ctx.arc(b.x + sd * 13, b.y + 8, 6.5, 0, TAU); ctx.fill();
+        ctx.fillStyle = rage ? "#e5534b" : "#12091f"; ctx.beginPath(); ctx.arc(b.x + sd * 13 + Math.cos(pa) * 2.6, b.y + 8 + Math.sin(pa) * 2.6, 2.8, 0, TAU); ctx.fill();
+      }
     } else {
       ctx.save(); ctx.translate(b.x, b.y); ctx.globalAlpha = clamp(b.fade, 0.15, 1);
       const f = Math.floor(T * 10), cell = 11;
@@ -806,10 +1217,24 @@ export function launchBugBounty(os) {
     text("HIGH", W - rightPad, 13, 9, "#8fa8a0", "right");
     text(money(Math.max(hi, G.score)), W - rightPad, 28, 12, G.newHi ? "#ffd166" : "#cfdad6", "right");
     // lives and weapon level
-    for (let i = 0; i < G.lives; i++) { ctx.save(); ctx.translate(pad + 8 + i * 19, H - 18); ctx.scale(0.5, 0.5); drawShip(0, 0, 0, 0); ctx.restore(); }
-    const wx = pad + 8 + Math.max(3, G.lives) * 19 + 6;
-    text("WPN", wx, H - 16, 9, "#8fa8a0");
-    for (let i = 0; i < 5; i++) { ctx.fillStyle = i < P.wlvl ? accent : "rgba(255,255,255,.16)"; ctx.fillRect(wx + 24 + i * 8, H - 21, 5, 10); }
+    const many = G.lives > 3;
+    for (let i = 0; i < (many ? 1 : G.lives); i++) { ctx.save(); ctx.translate(pad + 8 + i * 19, H - 18); ctx.scale(0.5, 0.5); drawShip(0, 0, 0, 0); ctx.restore(); }
+    if (many) text("x" + G.lives, pad + 22, H - 16, 12, "#ffffff", "left", true);
+    // weapon slots: number, glyph and level pips; the one in hand is outlined in its colour
+    const sx0 = pad + 66, sy = H - 30;
+    WEAPONS.forEach((w, i) => {
+      const x = sx0 + i * 25, own = P.wl[i] > 0, cur = P.w === i;
+      ctx.fillStyle = cur ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.5)"; rr(x, sy, 22, 22, 4); ctx.fill();
+      ctx.strokeStyle = cur ? w.col : own ? "rgba(255,255,255,.32)" : "rgba(255,255,255,.1)"; ctx.lineWidth = cur ? 1.8 : 1; ctx.stroke();
+      if (own) {
+        ctx.globalAlpha = cur ? 1 : 0.6; drawWIcon(i, x + 11, sy + 9.5, w.col);
+        ctx.fillStyle = w.col; for (let k = 0; k < P.wl[i]; k++) ctx.fillRect(x + 2.6 + k * 3.5, sy + 18.4, 2.5, 2);
+        ctx.globalAlpha = 1;
+      }
+      text(String(i + 1), x + 11, sy - 6, 7.5, cur ? "#ffffff" : own ? "#9fb0aa" : "#52625d", "center");
+    });
+    text(WEAPONS[P.w].name, sx0 + 129, H - 23, 9, WEAPONS[P.w].col, "left", true);
+    text("LV " + P.wl[P.w], sx0 + 129, H - 12, 8, "#9fb0aa");
     // timed power-ups
     let y = H - 16;
     const bar = (label, v, max, col) => {
@@ -840,7 +1265,7 @@ export function launchBugBounty(os) {
     ctx.fillStyle = "rgba(4,8,7,.5)"; ctx.fillRect(0, 0, W, H);
     for (let i = 0; i < 7; i++) { // a patrol passing behind the logo
       const x = ((T * 46 + i * 90) % (W + 120)) - 60;
-      drawFoe(["bug", "glitch", "bug", "virus", "bug", "ransom", "glitch"][i], x, top + 62 + Math.sin(T * 2 + i) * 8, T + i, false, i + 1);
+      drawFoe(["bug", "glitch", "fork", "virus", "firewall", "ransom", "trojan"][i], x, top + 62 + Math.sin(T * 2 + i) * 8, T + i, false, i + 1, { sa: T * 1.6 + i });
     }
     fitText("BUG BOUNTY", cx + 2, top + 132, 58, "rgba(111,224,224,.35)", W - 40);
     fitText("BUG BOUNTY", cx, top + 130, 58, "#ffffff", W - 40);
@@ -848,19 +1273,24 @@ export function launchBugBounty(os) {
     text("clear the board, collect the bounty", cx, top + 182, 12, accent, "center");
     drawShip(cx, top + 232 + Math.sin(T * 2.2) * 4, Math.sin(T * 1.1) * 0.5);
 
-    panel(top + 276, 96);
-    const rows = [["MOVE", "arrows / WASD  ·  mouse  ·  drag"], ["FIRE", "Space  ·  hold button  ·  auto on touch"], ["PAUSE", "P or Esc"], ["SOUND", "M"]];
-    rows.forEach(([k, v], i) => { text(k, cx - 150, top + 296 + i * 19, 11, accent, "left", true); text(v, cx - 96, top + 296 + i * 19, 11, "#dfe8e4"); });
+    panel(top + 272, 96);
+    const rows = [["MOVE", "arrows / WASD  ·  mouse  ·  drag"], ["FIRE", "Space  ·  hold button  ·  auto on touch"],
+      ["WEAPON", "1-5  ·  Q / E  ·  wheel  ·  touch button"], ["PAUSE", "P or Esc        SOUND  M"]];
+    rows.forEach(([k, v], i) => { text(k, cx - 160, top + 292 + i * 19, 11, accent, "left", true); text(v, cx - 100, top + 292 + i * 19, 11, "#dfe8e4"); });
 
-    const kinds = Object.keys(PICKUPS), sp = Math.min(96, (W - 30) / kinds.length);
+    const kinds = Object.keys(PICKUPS), sp = Math.min(92, (W - 24) / kinds.length), mw = 1 + (Math.floor(T / 1.2) % 4);
     kinds.forEach((k, i) => {
-      const x = cx + (i - (kinds.length - 1) / 2) * sp;
-      drawPickup(k, x, top + 412, T + i);
+      const x = cx + (i - (kinds.length - 1) / 2) * sp, col = k === "mod" ? WEAPONS[mw].col : PICKUPS[k].col;
+      drawPickup(k, x, top + 404, T + i, mw);
       const [a, b] = PICKUPS[k].hint.split(": ");
-      text(a, x, top + 438, 9.5, PICKUPS[k].col, "center"); text(b, x, top + 451, 9.5, "#9fb0aa", "center");
+      text(a, x, top + 430, 9.5, col, "center"); text(b, x, top + 443, 9.5, "#9fb0aa", "center");
     });
-    if (Math.sin(T * 4) > -0.3) fitText("PRESS SPACE, CLICK OR TAP TO START", cx, top + 510, 15, "#ffffff", W - 30);
-    text(hi > 0 ? `high score ${money(hi)}` : "a boss shows up every fourth wave", cx, top + 540, 11, "#9fb0aa", "center");
+    WEAPONS.forEach((w, i) => { // the five weapons
+      const x = cx + (i - 2) * Math.min(74, (W - 40) / 5);
+      drawWIcon(i, x - 24, top + 477, w.col); text(`${i + 1} ${w.name}`, x - 10, top + 478, 9.5, w.col);
+    });
+    if (Math.sin(T * 4) > -0.3) fitText("PRESS SPACE, CLICK OR TAP TO START", cx, top + 522, 15, "#ffffff", W - 30);
+    text(hi > 0 ? `high score ${money(hi)}` : "a boss shows up every fourth wave", cx, top + 550, 11, "#9fb0aa", "center");
   }
   function draw() {
     if (closed) return;
@@ -876,15 +1306,65 @@ export function launchBugBounty(os) {
     if (state === "title") { drawTitle(); ctx.restore(); return; }
 
     const P = G.P;
-    for (const p of G.picks) drawPickup(p.kind, p.x, p.y, p.t);
-    for (const e of G.foes) if (e.st !== "wait") drawFoe(e.type, e.x, e.y, e.t, e.flash > 0, e.id);
+    for (const p of G.picks) drawPickup(p.kind, p.x, p.y, p.t, p.w);
+    for (const m of G.mines) { // a mine: its lamp blinks faster as the fuse runs down
+      const on = Math.sin(m.t * (3 + m.t * 2.4)) > 0;
+      ctx.strokeStyle = "#5fd0c0"; ctx.lineWidth = 1.6; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + m.t; ctx.moveTo(m.x + Math.cos(a) * 8, m.y + Math.sin(a) * 8); ctx.lineTo(m.x + Math.cos(a) * 13, m.y + Math.sin(a) * 13); }
+      ctx.stroke();
+      ctx.fillStyle = m.flash > 0 ? "#fff" : "#1c2c28"; ctx.beginPath(); ctx.arc(m.x, m.y, 9, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = on ? "#ff4a4a" : "#5a1a1a"; ctx.beginPath(); ctx.arc(m.x, m.y, 3.6, 0, TAU); ctx.fill();
+      if (on) { ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(m.x, m.y, 14 + (m.t > 3.2 ? 6 : 0), 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+    }
+    for (const e of G.foes) if (e.st !== "wait") {
+      if (e.type === "rootkit") ctx.globalAlpha = clamp(e.vis, 0.07, 1);
+      drawFoe(e.type, e.x, e.y, e.t, e.flash > 0, e.id, e);
+      ctx.globalAlpha = 1;
+    }
     if (G.boss && !G.boss.gone) drawBoss(G.boss);
 
-    // solder shots
+    // the laser beam
+    if (G.beam && state !== "over") {
+      const bm = G.beam, f = 0.82 + Math.sin(T * 70) * 0.18, hgt = bm.y0 - bm.y1;
+      ctx.fillStyle = "rgba(127,232,255,.2)"; ctx.fillRect(bm.x - bm.hw * 2.4 * f, bm.y1, bm.hw * 4.8 * f, hgt);
+      ctx.fillStyle = "rgba(127,232,255,.75)"; ctx.fillRect(bm.x - bm.hw * f, bm.y1, bm.hw * 2 * f, hgt);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(bm.x - bm.hw * 0.4, bm.y1, bm.hw * 0.8, hgt);
+      ctx.fillStyle = "rgba(191,244,255,.8)"; ctx.beginPath(); ctx.arc(bm.x, bm.y1, bm.hw * 2 + 2 + Math.sin(T * 50) * 2, 0, TAU); ctx.arc(bm.x, bm.y0, bm.hw + 3, 0, TAU); ctx.fill();
+    }
+    // arc bolts: redrawn jagged every frame so they flicker
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const bo of G.bolts) {
+      ctx.beginPath();
+      bo.pts.forEach(([x, y], i) => {
+        if (!i) return ctx.moveTo(x, y);
+        const [px, py] = bo.pts[i - 1], d = Math.hypot(x - px, y - py), n = Math.max(1, Math.round(d / 16));
+        for (let k = 1; k <= n; k++) { const u = k / n, j = k === n ? 0 : 7; ctx.lineTo(px + (x - px) * u + rnd(-j, j), py + (y - py) * u + rnd(-j, j)); }
+      });
+      ctx.globalAlpha = clamp(bo.life / 0.11, 0, 1);
+      ctx.strokeStyle = "rgba(201,166,255,.55)"; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // solder shots, probes and pulse waves
     ctx.fillStyle = "rgba(255,190,90,.35)";
-    for (const s of G.shots) { ctx.beginPath(); ctx.ellipse(s.x, s.y, 4.5, 9, Math.atan2(s.vx, -s.vy), 0, TAU); ctx.fill(); }
+    for (const s of G.shots) if (!s.hom && !s.wave) { ctx.beginPath(); ctx.ellipse(s.x, s.y, 4.5, 9, Math.atan2(s.vx, -s.vy), 0, TAU); ctx.fill(); }
     ctx.fillStyle = "#fff6d8";
-    for (const s of G.shots) { ctx.beginPath(); ctx.ellipse(s.x, s.y, 1.8, 6, Math.atan2(s.vx, -s.vy), 0, TAU); ctx.fill(); }
+    for (const s of G.shots) if (!s.hom && !s.wave) { ctx.beginPath(); ctx.ellipse(s.x, s.y, 1.8, 6, Math.atan2(s.vx, -s.vy), 0, TAU); ctx.fill(); }
+    for (const s of G.shots) {
+      if (s.hom) {
+        ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(Math.atan2(s.vy, s.vx));
+        ctx.fillStyle = "rgba(155,231,160,.3)"; ctx.beginPath(); ctx.arc(0, 0, 8, 0, TAU); ctx.fill();
+        ctx.fillStyle = "#9be7a0"; ctx.beginPath(); ctx.moveTo(-7, -4.5); ctx.lineTo(-3, 0); ctx.lineTo(-7, 4.5); ctx.lineTo(-5, 0); ctx.fill(); ctx.fillRect(-5, -1.6, 9, 3.2);
+        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(3, -2.6); ctx.lineTo(9, 0); ctx.lineTo(3, 2.6); ctx.fill();
+        ctx.restore();
+      } else if (s.wave) {
+        const a = clamp(1.2 - s.t * 0.7, 0.35, 1);
+        for (const [lw, c, off] of [[10, `rgba(255,154,208,${0.3 * a})`, 0], [4.5, `rgba(255,154,208,${a})`, 0], [1.8, `rgba(255,255,255,${a})`, 0], [2.5, `rgba(255,154,208,${0.45 * a})`, 10], [1.5, `rgba(255,154,208,${0.25 * a})`, 19]]) {
+          ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath();
+          ctx.moveTo(s.x - s.w, s.y + 9 + off); ctx.quadraticCurveTo(s.x, s.y - 11 + off, s.x + s.w, s.y + 9 + off); ctx.stroke();
+        }
+      }
+    }
     // enemy fire: a diamond with a halo
     for (const b of G.ebul) {
       ctx.globalAlpha = 0.3; ctx.fillStyle = b.col; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4 + Math.sin(b.t * 16) * 1, 0, TAU); ctx.fill();
@@ -984,6 +1464,10 @@ export function launchBugBounty(os) {
     if (e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
     const k = e.key.toLowerCase(), m = KEYMAP[k];
     if (k === "m") { e.preventDefault(); if (!e.repeat) setMuted(!muted); return; }
+    if (state === "play" && k.length === 1 && !e.repeat) {
+      if (k >= "1" && k <= String(WEAPONS.length)) { e.preventDefault(); setWeapon(+k - 1); return; }
+      if (k === "q" || k === "e") { e.preventDefault(); cycleWeapon(k === "q" ? -1 : 1); return; }
+    }
     if (k === "p" || k === "escape") {
       if (state === "play" || state === "pause") { e.preventDefault(); if (!e.repeat) setPause(state === "play"); }
       return;
@@ -1009,7 +1493,7 @@ export function launchBugBounty(os) {
     else if (state !== "play") return;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* gone already */ }
     const [x, y] = toWorld(e);
-    if (e.pointerType === "touch") { ptr.mode = "touch"; ptr.id = e.pointerId; ptr.sx = x; ptr.sy = y; ptr.px = G.P.x; ptr.py = G.P.y; ptr.tx = G.P.x; ptr.ty = G.P.y; }
+    if (e.pointerType === "touch") { ptr.mode = "touch"; wpnBtn.style.display = "block"; ptr.id = e.pointerId; ptr.sx = x; ptr.sy = y; ptr.px = G.P.x; ptr.py = G.P.y; ptr.tx = G.P.x; ptr.ty = G.P.y; }
     else { ptr.mode = "mouse"; ptr.fire = true; ptr.tx = x; ptr.ty = y - 6; }
   }
   function onMove(e) {
@@ -1025,6 +1509,14 @@ export function launchBugBounty(os) {
     else ptr.fire = false;
   }
   const onCtx = (e) => e.preventDefault();
+  let lastWheel = 0;
+  function onWheel(e) {
+    if (state !== "play") return;
+    e.preventDefault();
+    if (e.timeStamp - lastWheel < 110 || !e.deltaY) return;
+    lastWheel = e.timeStamp; cycleWeapon(e.deltaY > 0 ? 1 : -1);
+  }
+  const onWpn = (e) => { e.preventDefault(); if (state === "play") cycleWeapon(1); };
   const onWake = () => setTimeout(kick, 0);
   const onMute = () => { audio(); setMuted(!muted); canvas.focus({ preventScroll: true }); };
 
@@ -1037,6 +1529,8 @@ export function launchBugBounty(os) {
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onUp);
   canvas.addEventListener("contextmenu", onCtx);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  wpnBtn.addEventListener("pointerdown", onWpn);
   win.el.addEventListener("pointerdown", onWake, true);
   win.el.addEventListener("focusin", onWake);
   muteBtn.addEventListener("click", onMute);
@@ -1060,6 +1554,8 @@ export function launchBugBounty(os) {
     canvas.removeEventListener("pointerup", onUp);
     canvas.removeEventListener("pointercancel", onUp);
     canvas.removeEventListener("contextmenu", onCtx);
+    canvas.removeEventListener("wheel", onWheel);
+    wpnBtn.removeEventListener("pointerdown", onWpn);
     win.el.removeEventListener("pointerdown", onWake, true);
     win.el.removeEventListener("focusin", onWake);
     muteBtn.removeEventListener("click", onMute);
