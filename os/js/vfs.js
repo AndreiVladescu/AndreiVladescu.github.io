@@ -78,9 +78,17 @@ export function buildFS(data, profile) {
   const games = mk(home, "Games", { games: true });
   games.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000, icon: "doom" }));
   games.add(new Node("BOUNTY.EXE", "file", { launch: "bugbounty", size: 78000, icon: "bounty" }));
-  // runs on dos.zone (VCMI) with the player's own copy of the game files; that site can't be framed
-  const homm3 = "https://dos.zone/homm3";
-  games.add(new Node("Heroes of Might and Magic III.url", "file", { url: homm3, icon: "heroes", content: `[InternetShortcut]\nURL=${homm3}\n` }));
+  // shortcuts to games that play on dos.zone; that site can't be framed, so they open in a new tab
+  for (const [name, slug, icon] of [
+    ["Age of Empires II", "age-of-empires2", "aoe2"],
+    ["Counter-Strike 1.6", "cs", "cs"],
+    ["Heroes of Might and Magic III", "homm3", "heroes"],
+    ["Red Alert 2", "redalert2", "ra2"],
+    ["Worms Armageddon", "worms-armageddon", "worms"],
+  ]) {
+    const url = `https://dos.zone/${slug}`;
+    games.add(new Node(`${name}.url`, "file", { url, icon, content: `[InternetShortcut]\nURL=${url}\n` }));
+  }
   desktop.add(games);
 
   desktop.add(new Node(CONFIDENTIAL, "dir", { locked: true }));

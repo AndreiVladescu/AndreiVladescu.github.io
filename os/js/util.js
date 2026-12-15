@@ -290,16 +290,12 @@ const DOC = {
   md: ["#5f86b3"], text: ["#8a8a8a"], code: ["#4a87c7"], image: ["#c47f2c"], model: ["#2f9686"],
   kicad: ["#3d8c48"], pdf: ["#c64640"], url: ["#4a87c7"], binary: ["#7a7a7a"],
 };
-// App icons for the games (node meta.icon, APPS[id].art). All original drawings: a horned
-// pixel helmet, the Bug Bounty beetle and probe, and a shield over crossed swords.
-const HELMET = ["h..........h", "hh........hh", "Hhh.MMMM.hhH", ".HhMMmmMMhH.", "..MMmmmmmm..", "..MmmmmmmM..",
-  "..mddmmddm..", "..mdemmedm..", "..mmmddmmm..", "..mmmmmmmm..", "...mdmmdm...", "...m.mm.m..."];
-const HELMET_COL = { h: "#efe4c8", H: "#b9a886", M: "#c9d0d6", m: "#8d969e", d: "#1a1114", e: "#ff3b2f" };
+// App icons for the games (node meta.icon, APPS[id].art). Bug Bounty's is an original drawing;
+// the others are the games' own Steam shortcut icons, in os/icons/games.
+const GAME_IMG = { doom: "doom", heroes: "heroes-3", aoe2: "age-of-empires-2", ra2: "red-alert-2", cs: "counter-strike", worms: "worms-armageddon" };
+const GAME_PX = { doom: 48, cs: 32, aoe2: 64 };  // small originals: keep their pixels sharp
+const ICONS = new URL("../icons/games/", import.meta.url).href;
 const GAME_ART = {
-  doom: () => `<rect x="3" y="3" width="42" height="42" rx="9" fill="#4a120e"/><rect x="3" y="24" width="42" height="21" rx="9" fill="#2c0a09"/>` +
-    `<rect x="3" y="20" width="42" height="12" fill="#3a0e0b"/><rect x="3.75" y="3.75" width="40.5" height="40.5" rx="8.3" fill="none" stroke="#8a2a20" stroke-width="1.5"/>` +
-    `<circle cx="19.5" cy="28.5" r="5" fill="#ff3b2f" opacity=".35"/><circle cx="28.5" cy="28.5" r="5" fill="#ff3b2f" opacity=".35"/>` +
-    HELMET.map((row, y) => [...row].map((c, x) => (c === "." ? "" : `<rect x="${6 + x * 3}" y="${6 + y * 3}" width="3.05" height="3.05" fill="${HELMET_COL[c]}"/>`)).join("")).join(""),
   bounty: () => `<rect x="3" y="3" width="42" height="42" rx="9" fill="#0c1c17"/>` +
     `<path d="M3 16h8l5 5v9M45 33h-9l-5-5M14 45v-7l6-6M34 3v6l-4 4" fill="none" stroke="#1f4a3d" stroke-width="2"/>` +
     `<g fill="#0c1c17" stroke="#2f6a57" stroke-width="1.6"><circle cx="16" cy="30" r="2.2"/><circle cx="31" cy="28" r="2.2"/><circle cx="30" cy="13" r="2.2"/></g>` +
@@ -313,24 +309,18 @@ const GAME_ART = {
     `<path d="M-4.5 3h9M-4.5 6.5h9" stroke="#2c5177" stroke-width="1.2"/><rect x="-3" y="-6" width="6" height="5.5" fill="#8d98a3"/>` +
     `<path d="M-2.4-6L0-15l2.4 9z" fill="#dfe5ea"/><path d="M-1.1-11L0-15l1.1 4z" fill="#ffb060"/><circle cx="0" cy="-14" r="3.4" fill="#ffb060" opacity=".4"/>` +
     `<ellipse cx="0" cy="-21" rx="1.5" ry="3.2" fill="#fff6d8"/></g>`,
-  heroes: () => `<rect x="3" y="3" width="42" height="42" rx="9" fill="#1d2f5c"/><rect x="3" y="26" width="42" height="19" rx="9" fill="#16244a"/><rect x="3" y="22" width="42" height="12" fill="#192a52"/>` +
-    `<rect x="3.75" y="3.75" width="40.5" height="40.5" rx="8.3" fill="none" stroke="#c9a24a" stroke-width="1.5"/>` +
-    [1, -1].map((sd) => `<g transform="translate(24 24) scale(${sd} 1) rotate(45)"><rect x="-1.6" y="-21" width="3.2" height="27" fill="#d5dbe2"/><path d="M-1.6-21L0-24.5l1.6 3.5z" fill="#d5dbe2"/>` +
-      `<rect x="-0.4" y="-21" width="0.9" height="27" fill="#8f9aa6"/><rect x="-5.5" y="6" width="11" height="2.6" rx="1" fill="#c9a24a"/><rect x="-1.4" y="8.6" width="2.8" height="6" fill="#6b4a22"/><circle cx="0" cy="16" r="2.1" fill="#c9a24a"/></g>`).join("") +
-    `<path d="M24 11.5l11.5 3.5v9.5c0 7.5-5.5 12-11.5 14.5-6-2.5-11.5-7-11.5-14.5V15z" fill="#b3262b" stroke="#e3c06a" stroke-width="1.8" stroke-linejoin="round"/>` +
-    `<path d="M24 12.5v25.5c5.5-2.5 10.5-6.5 10.5-13.5V15.8z" fill="#8f1c22"/>` +
-    // a small keep on the shield
-    `<path d="M18.5 30v-9.5h2.2v2h2.1v-2h2.4v2h2.1v-2h2.2V30z" fill="#f3ead2"/><path d="M22.6 30v-3.6a1.4 1.4 0 0 1 2.8 0V30z" fill="#5a1418"/>`,
 };
-export const hasGameArt = (name) => !!GAME_ART[name];
+export const hasGameArt = (name) => !!(GAME_ART[name] || GAME_IMG[name]);
 export function gameArt(name, size = 48, { link = false } = {}) {
-  return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">${GAME_ART[name]()}` +
+  return `<svg class="art" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` + (GAME_IMG[name]
+    ? `<image href="${ICONS}${GAME_IMG[name]}.png" x="2" y="2" width="44" height="44"${GAME_PX[name] && size > GAME_PX[name] ? ` style="image-rendering:pixelated"` : ""}/>`
+    : GAME_ART[name]()) +
     // the shortcut badge of a link
     (link ? `<rect x="1.5" y="29.5" width="17" height="17" rx="3.5" fill="#fbfbfb" stroke="#8c8c8c"/><path d="M6 42.5c0-5.5 2.8-8 7.5-8M10 33.5l4 1-1.2 4" fill="none" stroke="#2a6fd6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>` : "") + `</svg>`;
 }
 
 export function docArt(name, kind, size = 48, meta = null) {
-  if (meta?.icon && GAME_ART[meta.icon]) return gameArt(meta.icon, size, { link: kind === "url" });
+  if (meta?.icon && hasGameArt(meta.icon)) return gameArt(meta.icon, size, { link: kind === "url" });
   const [color] = DOC[kind] || DOC.binary;
   let ext = name.lastIndexOf(".") > 0 ? name.split(".").pop() : "";
   ext = { kicad_pcb: "PCB", kicad_sch: "SCH", kicad_pro: "PRO", markdown: "MD" }[ext.toLowerCase()] || ext;
