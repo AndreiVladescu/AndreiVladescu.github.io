@@ -74,6 +74,11 @@ export function buildFS(data, profile) {
   home.add(aboutNode);
   desktop.add(aboutNode);
 
+  // games that run in a window here
+  const games = mk(home, "Games", { games: true });
+  games.add(new Node("DOOM.EXE", "file", { launch: "doom", size: 6755000 }));
+  desktop.add(games);
+
   desktop.add(new Node(CONFIDENTIAL, "dir", { locked: true }));
   return root;
 }

@@ -93,12 +93,12 @@ async function main() {
   const desktopNode = nodeAt(fs, DESKTOP);
   const entries = [
     { name: "Home", art: computerArt(52), open: () => launchFiles(os, { path: HOME }), tip: "Home folder" },
-    ...[...data.projects.map((p) => p.name), "Publications", "about-me.md", CONFIDENTIAL].map((name) => {
+    ...[...data.projects.map((p) => p.name), "Publications", "about-me.md", "Games", CONFIDENTIAL].map((name) => {
       const node = desktopNode.children.get(name);
       if (!node) return null;
       const k = kind(node), p = node.meta.project;
       return { name, k, tip: p ? `${p.title}\n${p.desc}` : name,
-        art: k === "dir" ? folderArt(52, { thumb: p?.thumb }) : k === "locked" ? folderArt(52, { locked: true }) : docArt(name, k, 48),
+        art: k === "dir" ? folderArt(52, { thumb: p?.thumb, games: node.meta.games }) : k === "locked" ? folderArt(52, { locked: true }) : docArt(name, k, 48),
         open: () => os.openPath([...DESKTOP, name]) };
     }).filter(Boolean),
   ];
@@ -182,7 +182,7 @@ async function main() {
         }
       return [0, 0];
     };
-    const pinned = { Home: [cols - 2, rows - 1], [CONFIDENTIAL]: [cols - 1, rows - 1] };
+    const pinned = { Games: [cols - 3, rows - 1], Home: [cols - 2, rows - 1], [CONFIDENTIAL]: [cols - 1, rows - 1] };
         // saved positions first, then the corner pair, then everything else in column order
     for (const i of items) { const w = saved[i.name]; i.cell = null; if (w) take(i, ...nearest(Math.min(w[0], cols - 1), Math.min(w[1], rows - 1))); }
     for (const i of items) if (!i.cell && pinned[i.name]) take(i, ...nearest(...pinned[i.name]));

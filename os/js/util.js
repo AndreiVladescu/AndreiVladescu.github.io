@@ -250,7 +250,7 @@ export const LOGO_0X = (size = 20) =>
   `<path d="m59 39 23 28M82 39 59 67" stroke="#e0352f" stroke-width="9" stroke-linecap="round"/></svg>`;
 
 let artId = 0;
-export function folderArt(size = 48, { locked = false, thumb = null } = {}) {
+export function folderArt(size = 48, { locked = false, thumb = null, games = false } = {}) {
   const id = "fa" + ++artId;
   // With a thumbnail, a photo sticks out of the folder like a print; the SVG viewBox
   // and a clip path keep it inside the icon whatever the photo's aspect ratio.
@@ -266,6 +266,8 @@ export function folderArt(size = 48, { locked = false, thumb = null } = {}) {
     paper +
     `<path d="M4 ${front}h40v${41 - front - 1.5}a1.5 1.5 0 0 1-1.5 1.5h-37A1.5 1.5 0 0 1 4 39.5z" fill="#f6c25e"/>` +
     `<path d="M4 ${front}h40v2.2H4z" fill="#f9d488"/>` +
+    (games ? `<g transform="translate(24 30)"><path d="M-10.5-4.5h21a5 5 0 0 1 4.8 3.6l2 7.4a3.2 3.2 0 0 1-5.4 3l-3.6-3.9h-12.6l-3.6 3.9a3.2 3.2 0 0 1-5.4-3l2-7.4a5 5 0 0 1 4.8-3.6z" fill="#3a3a3a"/>` +
+      `<path d="M-8.5-1v5M-11 1.5h5" stroke="#e8e8e8" stroke-width="1.5" stroke-linecap="round"/><circle cx="7" cy="0" r="1.3" fill="#e05a4f"/><circle cx="10" cy="2.6" r="1.3" fill="#5aa3e0"/></g>` : "") +
     (locked ? `<circle cx="36" cy="34" r="8" fill="#3a3a3a"/><rect x="32.2" y="33" width="7.6" height="5.6" rx="1" fill="#e8e8e8"/><path d="M33.8 33v-1.6a2.2 2.2 0 0 1 4.4 0V33" fill="none" stroke="#e8e8e8" stroke-width="1.4"/>` : "") +
     `</svg>`;
 }

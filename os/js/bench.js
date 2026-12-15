@@ -454,45 +454,52 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
     glow.visible = haze.visible = on;
   };
 
-  // ── the cat: a ginger tabby asleep in a loaf on the desk, back to the viewer ─
+  // ── the cat: a ginger tabby asleep in a loaf beside the bench, back to the viewer ─
+  // Life-size next to a 10 cm plate, so the frame only catches part of it.
   // It breathes; clicking it makes the tail swish and an ear flick.
   const cat = (() => {
     const g = new THREE.Group();
     // Wrapped round the body: u runs round the girth (belly seam at both edges, spine in the middle),
     // v along the spine. So the edges are the cream belly and the stripes cross the back.
-    const fur = canvasTex(256, 256, (c, w, h) => {
+    const fur = canvasTex(512, 512, (c) => {
+      const w = 256, h = 256;
+      c.scale(2, 2);
       c.fillStyle = "#e48a3e"; c.fillRect(0, 0, w, h);
       c.fillStyle = "#cf7430";
       for (let i = 0; i < 10; i++) { // faint tabby stripes, tapering down the flanks
         const y = 30 + i * 21 + (i % 2) * 3, x0 = 74 + (i % 3) * 7, x1 = w - 74 - ((i + 1) % 3) * 7, t = 3.2 - (i % 3) * 0.5;
         c.beginPath(); c.moveTo(x0, y);
-        for (let x = x0; x <= x1; x += 8) c.lineTo(x, y - t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
-        for (let x = x1; x >= x0; x -= 8) c.lineTo(x, y + t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
+        for (let x = x0; x <= x1; x += 4) c.lineTo(x, y - t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
+        for (let x = x1; x >= x0; x -= 4) c.lineTo(x, y + t * Math.sin(((x - x0) / (x1 - x0)) * Math.PI) + Math.sin(x / 19 + i) * 2.5);
         c.fill();
       }
       c.fillStyle = "#f3ede2";
       for (const side of [0, 1]) { // the belly, with a ragged edge where the fur overlaps
         c.beginPath(); c.moveTo(side * w, 0);
-        for (let y = 0; y <= h; y += 4) {
+        for (let y = 0; y <= h; y += 1) {
           const d = 60 + Math.sin(y / 6.5 + side) * 3 + Math.sin(y / 2.3 + side * 2) * 2.5;
           c.lineTo(side ? w - d : d, y);
         }
         c.lineTo(side * w, h); c.fill();
       }
     });
-    const furMat = thin(toon(0xffffff, { map: fur }), 0.0024);
-    const plain = thin(toon(0xe48a3e), 0.0024);
-    const dark = thin(toon(0xcf7430), 0.0022);
-    const white = thin(toon(0xf3ede2), 0.0022);
-    const ball = (sx, sy, sz, mat, x, y, z, seg = 24) => {
-      const m = mesh(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), mat);
+    const furMat = thin(toon(0xffffff, { map: fur }), 0.0026);
+    const plain = thin(toon(0xe48a3e), 0.0026);
+    const dark = thin(toon(0xcf7430), 0.0024);
+    const white = thin(toon(0xf3ede2), 0.0024);
+    // The lamp's shadow map only covers the bench, so the cat doesn't cast into it (the shadow would
+    // be cut off in a straight line); a flat patch on the desk grounds it instead.
+    const part = (geo, mat) => mesh(geo, mat, { cast: false });
+    const ball = (sx, sy, sz, mat, x, y, z, seg = 32) => {
+      const m = part(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), mat);
       m.scale.set(sx, sy, sz); m.position.set(x, y, z);
       return m;
     };
-    // body: a long loaf turned round the spine. Rump, a gentle rise at the hips, waist, shoulders, neck.
+    // body: a long loaf turned round the spine. Rump, a gentle rise at the hips, waist, then shoulders
+    // that run straight into the back of the head, with no neck to speak of.
     const profile = new THREE.SplineCurve([[0.01, -10], [2.8, -9.6], [4.6, -8.2], [5.5, -5.8], [5.2, -2.8], [4.7, 0.2],
-      [4.5, 3], [4.1, 5.4], [3.3, 7.4], [2.1, 8.8], [0.01, 9.5]].map(([r, x]) => new THREE.Vector2(r, x))).getPoints(30);
-    const bodyGeo = new THREE.LatheGeometry(profile, 28, Math.PI / 2);
+      [4.5, 3], [4.2, 5.4], [3.7, 7.4], [2.8, 9.2], [0.01, 10.4]].map(([r, x]) => new THREE.Vector2(r, x))).getPoints(44);
+    const bodyGeo = new THREE.LatheGeometry(profile, 44, Math.PI / 2);
     bodyGeo.rotateZ(-Math.PI / 2); // spine along x, head at +x
     const bp = bodyGeo.attributes.position, lift = 3.3;
     for (let i = 0; i < bp.count; i++) { // flatten the underside so it sits on the desk
@@ -500,20 +507,19 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       bp.setY(i, (y < 0 ? y * 0.6 : y * 1.1) + lift);
     }
     bodyGeo.computeVertexNormals();
-    const body = mesh(bodyGeo, furMat);
+    const body = part(bodyGeo, furMat);
     g.add(body);
     for (const side of [-1, 1]) {
       const haunch = ball(3.9, 3.2, 1.7, plain, -5.6, 3.2, side * 4.2); // folded hind leg
       haunch.rotation.z = 0.22;
       g.add(haunch);
-      g.add(ball(1.6, 0.7, 1.0, white, -1.6, 0.6, side * 4.6, 16)); // white hind foot peeking out
-      g.add(ball(1.3, 0.6, 1.0, white, 9.2, 0.5, side * 1.5, 16)); // tucked front paw
+      g.add(ball(1.6, 0.7, 1.0, white, -1.6, 0.6, side * 4.6, 20)); // white hind foot peeking out
+      g.add(ball(1.3, 0.6, 1.0, white, 9.4, 0.5, side * 1.5, 20)); // tucked front paw
     }
-    g.add(ball(2.2, 2.3, 3.1, white, 7.7, 2.6, 0, 20)); // white chest
-    g.add(ball(3.1, 2.9, 3.3, plain, 8.3, 5.4, 0)); // neck
+    g.add(ball(2.2, 2.3, 3.1, white, 7.9, 2.6, 0, 24)); // white chest
     const head = new THREE.Group();
-    head.position.set(10.5, 7.3, 0.3);
-    head.rotation.set(0.06, 0.1, -0.14); // resting, tipped forward
+    head.position.set(10.1, 6.3, 0.2);
+    head.rotation.set(0.05, 0.08, -0.12); // resting, tipped forward
     head.add(ball(3.4, 3.1, 3.7, plain, 0, 0, 0));
     head.add(ball(1.3, 1.0, 1.8, white, 2.3, -1.2, 0, 16)); // muzzle and chin
     const ears = [], earGeo = new THREE.ConeGeometry(1.95, 3.9, 4).rotateY(Math.PI / 4).scale(0.45, 1, 1); // a flat, wide triangle
@@ -521,40 +527,47 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       const ear = new THREE.Group();
       ear.position.set(0.2, 2.1, side * 2.0);
       ear.rotation.set(side * 0.3, 0, -0.1);
-      const outer = mesh(earGeo, plain);
+      const outer = part(earGeo, plain);
       outer.position.y = 1.45;
       ear.add(outer);
       head.add(ear);
       ears.push(ear);
     }
     g.add(head);
-    // the tail: a slim chain of segments rooted inside the rump, wrapped forward along the near flank
-    const N = 12, segLen = 1.3, tail = [];
-    let parent = new THREE.Group();
-    parent.position.set(-7.8, 0.7, -1.2); // well inside the rump, so it's attached
-    parent.rotation.y = Math.PI - 0.3;
-    g.add(parent);
+    // the tail: rooted at the base of the spine, high on the back of the rump. It drops to the desk
+    // behind the cat and lies round the near hind leg, clear of the flank all the way.
+    const N = 14, tail = [];
+    const path = new THREE.CatmullRomCurve3([V(-8.3, 5.6, 0), V(-10.2, 4.9, -0.1), V(-11.3, 2.6, -0.6), V(-11.7, 0.75, -1.9),
+      V(-11.0, 0.6, -4.4), V(-9.0, 0.5, -6.4), V(-6.4, 0.45, -7.0), V(-3.6, 0.4, -6.9)]).getSpacedPoints(N);
+    const up = V(0, 1, 0), bx = V(0, 0, 0), by = V(0, 0, 0), bz = V(0, 0, 0), basis = new THREE.Matrix4();
+    let parent = g, parentQ = new THREE.Quaternion(), at = path[0];
     for (let i = 0; i < N; i++) {
-      const r = 0.6 - (i / N) * 0.26;
-      const seg = mesh(new THREE.CapsuleGeometry(r, segLen, 4, 10), i % 3 === 2 ? dark : plain);
-      seg.rotation.z = Math.PI / 2; seg.position.x = segLen / 2;
+      // each joint's x axis runs along its stretch of the path, y stays as upright as it can
+      bx.subVectors(path[i + 1], path[i]);
+      const len = bx.length();
+      bx.normalize(); bz.crossVectors(bx, up).normalize(); by.crossVectors(bz, bx);
+      const q = new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(bx, by, bz));
       const joint = new THREE.Group();
+      joint.position.copy(at);
+      joint.quaternion.copy(parentQ.clone().invert().multiply(q));
+      joint.userData.base = joint.quaternion.clone();
+      const seg = part(new THREE.CapsuleGeometry(0.56 - (i / N) * 0.26, len, 4, 12), i % 3 === 2 ? dark : plain);
+      seg.rotation.z = Math.PI / 2; seg.position.x = len / 2;
       joint.add(seg);
-      joint.userData.base = i === 0 ? 0 : i < 7 ? -0.5 : 0;
-      joint.rotation.y = joint.userData.base;
       parent.add(joint);
       tail.push(joint);
-      const next = new THREE.Group();
-      next.position.x = segLen;
-      joint.add(next);
-      parent = next;
+      parent = joint; parentQ = q; at = V(len, 0, 0);
     }
-    // loafing on the power and network cables right of the logic analyser, back to the viewer
-    g.position.set(31, 0.62, 10);
-    g.rotation.y = 1.45;
-    g.scale.setScalar(0.85);
+    const ground = mesh(new THREE.CircleGeometry(1, 40), noOutline(new THREE.MeshBasicMaterial({ color: 0x0a0605, transparent: true, opacity: 0.36, depthWrite: false })), { cast: false, receive: false });
+    ground.rotation.x = -Math.PI / 2; ground.scale.set(10.8, 6.2, 1); ground.position.set(0.5, 0.02, 0.4);
+    g.add(ground);
+    // lying right of the bench, over the cables that run off that way, back to the viewer
+    g.position.set(57.6, 0, 4.7);
+    g.rotation.y = 0.65;
+    g.scale.setScalar(3);
     scene.add(g);
     let swish = -1, flick = 0;
+    const bend = new THREE.Quaternion(), euler = new THREE.Euler();
     return {
       group: g,
       get swishing() { return swish >= 0; },
@@ -562,14 +575,15 @@ export async function startBench(canvas, { isCovered = () => false } = {}) {
       /** Advance the animation; returns whether anything moved. */
       tick(now, still) {
         let moved = false;
-        if (!still) { body.scale.y = 1 + 0.022 * Math.sin((now / 1000) * (2 * Math.PI / 3.6)); moved = true; }
+        if (!still) { body.scale.y = 1 + 0.012 * Math.sin((now / 1000) * (2 * Math.PI / 3.6)); moved = true; }
         if (swish >= 0) {
           const t = (now - swish) / 1000, dur = 2.4;
           const a = t < dur ? Math.sin(Math.min(1, t * 3) * Math.PI / 2) * (1 - t / dur) : 0;
           tail.forEach((j, i) => {
-            const k = (i + 1) / N;
-            j.rotation.y = j.userData.base + a * 0.42 * k * Math.sin(t * 9 - i * 0.55);
-            j.rotation.z = a * 0.22 * k * k; // the tip lifts a little
+            // only the part lying on the desk moves, and only outwards and up: never into the flank
+            const k = Math.max(0, (i - 4) / (N - 5));
+            euler.set(0, a * 0.14 * k * (0.5 + 0.5 * Math.sin(t * 9 - i * 0.5)), a * 0.07 * k * k);
+            j.quaternion.copy(j.userData.base).multiply(bend.setFromEuler(euler));
           });
           const e = t < 0.45 ? Math.sin((t / 0.45) * Math.PI * 3) * (1 - t / 0.45) : 0;
           ears[flick].rotation.x = (flick ? 1 : -1) * (0.3 + e * 0.5);
