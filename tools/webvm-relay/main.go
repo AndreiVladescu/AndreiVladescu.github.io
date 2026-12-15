@@ -15,11 +15,15 @@
 package main
 
 import (
+	"reflect"
+	"unsafe"
+
 	"context"
 	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"io"
 	"log"
 	"net"
@@ -67,12 +71,20 @@ func main() {
 	}
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		fmt.Fprintln(os.Stderr, "warning: listening on a non-loopback address lets other machines use this relay")
+		listensWide = true // then other machines' names are expected in Host
 	}
 
 	allowed := strings.Split(*origins, ",")
 
 	var sessions atomic.Int32
 	http.HandleFunc(wsPath, func(w http.ResponseWriter, r *http.Request) {
+		// DNS rebinding: a page at evil.example can point that name at 127.0.0.1, and its
+		// Origin then matches its Host. Only a loopback Host is this computer asking.
+		if !loopbackHost(r.Host) && !listensWide {
+			http.Error(w, "webvm-relay: wrong host", http.StatusForbidden)
+			log.Printf("refused a connection for host %q", r.Host)
+			return
+		}
 		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: allowed})
 		if err != nil {
 			log.Printf("refused a connection: %v", err)
@@ -168,6 +180,7 @@ func serve(ctx context.Context, c *websocket.Conn) error {
 		return err
 	}
 	defer vn.Close()
+	defer closeStack(vn)
 
 	inner, outer := net.Pipe()
 	go func() {
@@ -244,4 +257,36 @@ func pingNote() string {
 		return "  Ping goes through this computer's ping program (ICMP sockets need admin rights here).\n"
 	}
 	return ""
+}
+
+// listensWide is set when -listen isn't a loopback address.
+var listensWide bool
+
+// loopbackHost reports whether an HTTP Host header names this computer.
+func loopbackHost(h string) bool {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.TrimSuffix(strings.Trim(h, "[]"), ".")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// closeStack shuts down the virtual network's TCP/IP stack. VirtualNetwork.Close only stops
+// its port forwarder, so without this every session would keep its stack, DNS and DHCP
+// goroutines, and the VM's connections to the outside world, after the window closed.
+// The stack is an unexported field (gvisor-tap-vsock v0.9.1); if a later version renames
+// it, this does nothing and TestCloseStack fails.
+func closeStack(vn *virtualnetwork.VirtualNetwork) bool {
+	f := reflect.ValueOf(vn).Elem().FieldByName("stack")
+	if !f.IsValid() || f.Type() != reflect.TypeOf((*stack.Stack)(nil)) || f.IsNil() {
+		return false
+	}
+	s := (*stack.Stack)(unsafe.Pointer(f.Pointer()))
+	s.Close()
+	go s.Wait()
+	return true
 }

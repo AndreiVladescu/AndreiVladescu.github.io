@@ -73,59 +73,78 @@ function networkDialog(os, restart) {
  * the port's speed (minicom -b 9600, stty), the adapter is reopened at that speed.
  */
 function serialBridge(os, getEmulator, btn) {
-  let port = null, reader = null, writer = null, baud = 0, out = [], flushT = 0, poll = 0, busy = false;
+  let port = null, reader = null, writer = null, reading = null, baud = 0, out = [], flushT = 0, poll = 0, busy = false, stopping = false, dead = false;
+  // opening, closing and reopening at a new speed run one at a time
+  let chain = Promise.resolve();
+  const queue = (fn) => (chain = chain.then(fn, fn));
+  const ac = new AbortController();
   const label = () => { btn.textContent = port ? `ttyS1 ⇄ USB ${baud} ✕` : "Serial…"; btn.classList.toggle("on", !!port); };
   const guestBaud = () => {
     const d = getEmulator()?.v86?.cpu?.devices?.uart1?.baud_rate;
     return d > 0 ? Math.round(115200 / d) : 0;
   };
-  async function open(b) {
-    await port.open({ baudRate: b, bufferSize: 65536 });
+  async function open(p, b) {
+    await p.open({ baudRate: b, bufferSize: 65536 });
+    if (port !== p) { try { await p.close(); } catch {} return; } // unlinked while opening
     baud = b;
-    writer = port.writable.getWriter();
+    writer = p.writable.getWriter();
     label();
-    (async () => {
-      reader = port.readable.getReader();
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (value?.length) getEmulator()?.serial_send_bytes(1, value);
-        }
-      } catch {} finally { try { reader.releaseLock(); } catch {} reader = null; }
+    reading = (async () => {
+      // a break, framing, parity or overrun error ends one reader; the port then offers a new one
+      while (!stopping && port === p && p.readable) {
+        reader = p.readable.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value?.length) getEmulator()?.serial_send_bytes(1, value);
+          }
+        } catch {} finally { try { reader.releaseLock(); } catch {} reader = null; }
+      }
     })();
   }
-  async function shut() {
+  async function shut(p) {
+    stopping = true;
     try { await reader?.cancel(); } catch {}
+    await reading;
     try { writer?.releaseLock(); } catch {}
-    writer = null;
-    try { await port?.close(); } catch {}
+    writer = null; reading = null;
+    try { await p.close(); } catch {}
+    stopping = false;
   }
   async function connect() {
     if (!("serial" in navigator)) {
       os.notify("Serial needs Chrome or Edge", "This browser has no Web Serial, so the VM can't reach a USB serial adapter.", "info", 7000);
       return;
     }
-    try { port = await navigator.serial.requestPort(); } catch { port = null; return; } // cancelled
-    try { await open(guestBaud() || 115200); } catch (e) {
-      os.notify("Couldn't open the port", e.message + " (is another program using it?)", "info", 7000);
-      port = null; label(); return;
-    }
+    let p;
+    try { p = await navigator.serial.requestPort(); } catch { return; } // cancelled
+    if (dead || port) return; // the window closed while the chooser was open
+    port = p;
+    await queue(async () => {
+      try { await open(p, guestBaud() || 115200); } catch (e) {
+        if (port === p) { port = null; label(); os.notify("Couldn't open the port", e.message + " (is another program using it?)", "info", 7000); }
+      }
+    });
+    if (port !== p) return;
     os.notify("USB serial linked", `/dev/ttyS1 in the VM is now this adapter. Try:  minicom  or  picocom -b ${baud} /dev/ttyS1`, "terminal", 7000);
-    poll = setInterval(async () => { // follow speed changes made inside Linux
+    poll = setInterval(() => { // follow speed changes made inside Linux
       const g = guestBaud();
       if (!port || busy || !g || g === baud) return;
       busy = true;
-      try { await shut(); await open(g); } catch { await disconnect(); }
-      busy = false;
+      queue(async () => {
+        const q = port;
+        if (q) { await shut(q); if (port === q) { try { await open(q, g); } catch { disconnect(); } } }
+        busy = false;
+      });
     }, 500);
   }
-  async function disconnect() {
-    clearInterval(poll);
+  function disconnect() {
+    clearInterval(poll); poll = 0;
     const p = port;
     port = null;
-    if (p) { port = p; await shut(); port = null; }
     label();
+    return queue(() => (p ? shut(p) : undefined));
   }
   function fromGuest(b) {
     if (!writer || busy) return;
@@ -136,10 +155,14 @@ function serialBridge(os, getEmulator, btn) {
       writer?.write(chunk).catch(() => {});
     }, 3);
   }
-  navigator.serial?.addEventListener("disconnect", (e) => { if (e.target === port) { disconnect(); os.notify("USB serial unplugged", "/dev/ttyS1 is no longer linked.", "info"); } });
+  navigator.serial?.addEventListener("disconnect", (e) => {
+    if (e.target === port) { disconnect(); os.notify("USB serial unplugged", "/dev/ttyS1 is no longer linked.", "info"); }
+  }, { signal: ac.signal });
   btn.onclick = () => (port ? disconnect() : connect());
   label();
-  return { fromGuest, disconnect };
+  // the window closed: let go of the port and of everything that refers to the emulator
+  const dispose = () => { dead = true; ac.abort(); clearTimeout(flushT); return disconnect(); };
+  return { fromGuest, disconnect, dispose };
 }
 
 export async function launchLinux(os) {
@@ -154,12 +177,25 @@ export async function launchLinux(os) {
       ...MEM_SIZES.map((m) => h("option", { value: m, selected: m === memMB() || null }, m >= 1024 ? `${m / 1024} GB RAM` : `${m} MB RAM`))),
     h("button", { class: "lx-net lx-ser", title: "Link /dev/ttyS1 in the VM to a USB serial adapter (Web Serial: Chrome, Edge)" }, "Serial…"));
   const body = h("div", { class: "linux" }, bar, box);
-  let emulator = null, term = null, fit = null, booted = false;
+  let emulator = null, term = null, fit = null, booted = false, closed = false;
+  // The guest's shell re-reads its size from /etc/webvm-size at each prompt (webvm-size.sh
+  // below). The file is rewritten in place: create_file would add a second file of that
+  // name, and the guest would keep reading the one it had already looked up.
+  const tellSize = async () => {
+    const fs9p = emulator?.fs9p;
+    if (!fs9p || !term) return;
+    const data = new TextEncoder().encode(`${term.rows} ${term.cols}\n`);
+    try {
+      const id = fs9p.SearchPath("/etc/webvm-size").id;
+      if (id === -1) await emulator.create_file("/etc/webvm-size", data);
+      else { await fs9p.ChangeSize(id, data.length); await fs9p.Write(id, 0, data.length, data); }
+    } catch (e) { console.warn(e); }
+  };
   const serial = serialBridge(os, () => emulator, bar.querySelector(".lx-ser"));
   const win = os.wm.open({
     title: "root@workbench: ~ (Debian 12 on v86)", icon: "linux", app: "linux", body,
-    onClose: () => { running = null; serial.disconnect(); try { emulator?.destroy(); } catch {} term?.dispose(); },
-    onResize: () => { try { fit?.fit(); } catch {} },
+    onClose: () => { closed = true; running = null; serial.dispose(); try { emulator?.destroy(); } catch {} term?.dispose(); },
+    onResize: () => { try { fit?.fit(); } catch {} tellSize(); },
   });
   running = win;
   const status = (t, cls = "") => { bar.querySelector(".lx-status").textContent = t; bar.className = "lx-bar " + cls; };
@@ -171,12 +207,14 @@ export async function launchLinux(os) {
       relay = "";
     }
   }
+  if (closed) return win; // closed while looking for the relay
   const netLabel = relay ? "network via webvm-relay" : "no network";
 
   try {
     const [{ Terminal }, { FitAddon }, { V86 }] = await Promise.all([
       import(V + "xterm/xterm.mjs"), import(V + "xterm/addon-fit.mjs"), import(V + "v86/libv86.mjs"),
     ]);
+    if (closed) return win; // closed while the emulator was loading
     term = new Terminal({
       fontFamily: "'DejaVu Sans Mono', 'Ubuntu Mono', 'Liberation Mono', Menlo, Consolas, monospace", fontSize: 14,
       cursorBlink: true, convertEol: false, allowProposedApi: false, scrollback: 3000, allowTransparency: true,
@@ -233,6 +271,14 @@ export async function launchLinux(os) {
         "about-andrei.md": os.fs.children.get("home").children.get("andrei").children.get("about-me.md").meta.content,
         "projects.txt": os.data.projects.map((p) => `${p.name}\n    ${p.desc}\n    ${p.repo ? "https://github.com/" + p.repo : ""}`).join("\n\n") + "\n",
       };
+      // the window's size, for the shell: stty at each prompt when it changed (nano, htop, vim then fit)
+      try {
+        await emulator.create_file("/etc/profile.d/webvm-size.sh", enc.encode(
+          // iflag=direct: the root is mounted with loose caching, which would keep the first size
+          'webvm_size() { local r c; read -r r c < <(dd if=/etc/webvm-size iflag=direct bs=64 count=1 2>/dev/null) || return 0; [ -n "$c" ] && [ "$r $c" != "$WEBVM_RC" ] || return 0; stty rows "$r" cols "$c" 2>/dev/null; WEBVM_RC="$r $c"; }\n' +
+          'case "$PROMPT_COMMAND" in *webvm_size*) ;; *) PROMPT_COMMAND="webvm_size${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;; esac\n'));
+      } catch (e) { console.warn(e); }
+      await tellSize(); // before the shell first looks for it
       // Docker owns /etc/hosts while building the image, so the lab's names are written here
       try { await emulator.create_file("/etc/hosts", enc.encode("127.0.0.1 localhost\n127.0.1.1 workbench\n10.13.37.1 workbench.lab\n10.13.37.20 target.lab target\n")); } catch (e) { console.warn(e); }
       for (const [name, text] of Object.entries(files)) {
@@ -257,6 +303,7 @@ export async function launchLinux(os) {
             const { cols, rows } = term;
             // fit the guest's terminal to the window, then erase the echoed command line
             emulator.serial0_send(`stty cols ${cols} rows ${rows}; printf '\\033[1A\\033[2K'\n`);
+            tellSize();
           }
         });
       }

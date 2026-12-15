@@ -346,8 +346,12 @@ async function main() {
   const relayHash = location.hash.match(/^#vm-relay=(.+)$/);
   if (relayHash) {
     history.replaceState(null, "", location.pathname + location.search);
-    (await import("./apps/linux.js")).setRelay(unhash(relayHash[1]));
-    os.openApp("linux");
+    // only a relay on this computer: a link must not route someone's VM through a stranger's server
+    const u = unhash(relayHash[1]);
+    let local = false;
+    try { const x = new URL(u); local = /^wss?:$/.test(x.protocol) && ["127.0.0.1", "localhost", "[::1]"].includes(x.hostname); } catch {}
+    if (local) { (await import("./apps/linux.js")).setRelay(u); os.openApp("linux"); }
+    else os.notify("Relay link ignored", "A VM relay must run on this computer (ws://127.0.0.1:…).", "wifi", 8000);
   }
   const deep = relayHash ? "" : unhash(location.hash.replace(/^#\/?/, ""));
   if (deep) {

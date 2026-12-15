@@ -58,6 +58,7 @@ COPY rootfs/ /
 RUN chmod +x /usr/sbin/webvm-init /usr/local/bin/* /usr/local/share/lab/* && \
     echo workbench > /etc/hostname && \
     printf '127.0.0.1 localhost\n127.0.1.1 workbench\n10.13.37.1 workbench.lab\n10.13.37.20 target.lab\n' > /etc/hosts && \
-    passwd -d root && chsh -s /bin/bash root && mkdir -p /root/desktop && \
-    rm -rf /var/lib/apt/lists/*_Packages* 2>/dev/null; apt-get update -qq; \
+    passwd -d root && chsh -s /bin/bash root && mkdir -p /root/desktop
+# clean-up only: these may fail harmlessly (the steps above must not)
+RUN rm -rf /var/lib/apt/lists/*_Packages* 2>/dev/null; apt-get update -qq; \
     rm -rf /usr/lib/udev/hwdb.d /usr/lib/udev/hwdb.bin /usr/share/doc/*/changelog* /var/log/*.log /var/cache/debconf/*-old /usr/share/python3/runtime.d 2>/dev/null; true

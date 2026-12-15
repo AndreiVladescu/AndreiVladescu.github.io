@@ -66,13 +66,15 @@ func interceptPing(ctx context.Context, frame []byte, send func([]byte)) bool {
 		return false // the gateway answers for itself
 	}
 	req := append([]byte(nil), frame[:14+total]...)
+	// all ping processes busy (ping -f, a ping sweep): drop it, as a busy router would,
+	// instead of queueing goroutines without limit
+	select {
+	case pingSlots <- struct{}{}:
+	default:
+		return true
+	}
 	go func() {
-		select {
-		case pingSlots <- struct{}{}:
-			defer func() { <-pingSlots }()
-		case <-ctx.Done():
-			return
-		}
+		defer func() { <-pingSlots }()
 		ttl, ok := runPing(ctx, target)
 		if !ok {
 			return
