@@ -92,10 +92,25 @@ export function openImage(os, node) {
 }
 
 export function openUrl(os, node) {
+  if (node.meta.missing) return shortcutMissing(os, node);
   const url = node.meta.url;
   if (!url) return;
   if (sameOrigin(url)) os.openApp("browser", { url });
   else { openExternal(url); os.notify("Opened in a new tab", new URL(url).host, "external"); }
+}
+
+// A shortcut whose target is gone: say so, like a desktop would
+function shortcutMissing(os, node) {
+  const name = node.name.replace(/\.url$/i, "");
+  const ok = h("button", { class: "btn primary", onclick: () => os.wm.close(win) }, "OK");
+  const body = h("div", { class: "vw-info" },
+    h("div", { class: "vw-info-ic warn", html: icon("warn", 46) }),
+    h("div", { class: "vw-info-name" }, "Shortcut not found"),
+    h("p", { class: "vw-info-note" }, `The item that "${name}" refers to could not be found. It may have been moved or deleted.`),
+    h("div", { class: "vw-info-btns" }, ok));
+  const win = os.wm.open({ title: "Problem with shortcut", icon: "warn", app: "info", body, dialog: true, size: { w: 420, h: 280 } });
+  ok.focus();
+  return win;
 }
 
 export function openInfo(os, node, parts, note) {

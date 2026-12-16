@@ -271,6 +271,7 @@ body.wm-dragging iframe, body.wm-dragging canvas, body.wm-dragging kicanvas-embe
 .vw-img img { display: block; }
 .vw-info { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; gap: 4px; }
 .vw-info-ic { color: var(--dim); margin-bottom: 6px; }
+.vw-info-ic.warn { color: #e0a03a; }
 .vw-info-name { font-weight: 600; word-break: break-all; }
 .vw-info-meta { font-size: 12.5px; color: var(--dim); }
 .vw-info-note { color: var(--dim); font-size: 13px; }
